@@ -216,6 +216,17 @@ details.card>summary{cursor:pointer;font-weight:700}
   <div class="row"><button class="btn" onclick="crSave()">Save course</button><button class="btn alt" onclick="$('#dlgCourse').close()">Cancel</button></div>
 </dialog>
 
+<dialog id="dlgThr">
+  <h2 style="margin-top:0">📅 Update your thresholds</h2>
+  <p class="small muted">Enter your current run threshold pace and cycling FTP. Leave one blank to leave it unchanged. An entry on the same date replaces the earlier one.</p>
+  <div class="rsform">
+    <div><label>Date</label><input type="date" id="th_date"></div>
+    <div><label>Run threshold (min:sec per mile)</label><input id="th_run" placeholder="e.g. 8:18"></div>
+    <div><label>Cycling FTP (watts)</label><input id="th_bike" inputmode="numeric" placeholder="e.g. 175"></div>
+  </div>
+  <p class="small" id="th_msg" style="color:var(--bad)"></p>
+  <div class="row"><button class="btn" onclick="thrSave()">Save</button><button class="btn alt hide" id="th_skip" onclick="thrSkip()">Skip this week</button><button class="btn alt" onclick="$('#dlgThr').close()">Cancel</button></div>
+</dialog>
 <dialog id="dlgResult">
   <h2 style="margin-top:0">🏁 Race result – <span id="rs_name"></span></h2>
   <p class="small muted">Enter times as h:mm:ss, or mm:ss for transitions and short legs.</p>
@@ -288,7 +299,7 @@ const ICON={swim:'🏊',bike:'🚴',run:'🏃',strength:'🏋️',race:'🏁',ot
 const COL={swim:'#38bdf8',bike:'#f59e0b',run:'#34d399',other:'#a78bfa'};
 const sportOf=t=>{t=t||'';if(/swim/i.test(t))return 'swim';if(/ride|bike|cycl/i.test(t))return 'bike';if(/run/i.test(t))return 'run';return 'other'};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}cloudMark(k)}};
-const SYNC_KEYS=['tp_goals','tp_weeks','tp_planned','tp_wlb','tp_road'];
+const SYNC_KEYS=['tp_goals','tp_weeks','tp_planned','tp_wlb','tp_road','tp_thrlog'];
 let cloudApplying=false,cloudTimer=null,appReady=false;
 const localUpdated=()=>{try{return Number(localStorage.getItem('tp_updated'))||0}catch(e){return 0}};
 function cloudMark(k){if(!appReady||cloudApplying||!SYNC_KEYS.includes(k))return;try{localStorage.setItem('tp_updated',String(Date.now()))}catch(e){}clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,3000)}
@@ -330,7 +341,7 @@ async function sync(){
       api(`/athlete/${cfg.id}/athlete-summary?start=${o}&end=${n}`).catch(()=>[]),
       api(`/athlete/${cfg.id}/pace-curves?type=Swim&curves=42d`).catch(()=>null)]);
     data={acts,well,summary:Array.isArray(sumr)?sumr:(sumr&&sumr.list)||[],curveErr:errs,...derive(acts,pcr,rcr,scr),settings:ath.sportSettings||[],name:ath.name||cfg.id,demo:false,at:Date.now()};
-    store.set('tp_data',data);setStatus('Connected · '+esc(data.name),'ok');recordNow();renderAll();loadHist().then(renderDash).catch(()=>{});return true;
+    store.set('tp_data',data);setStatus('Connected · '+esc(data.name),'ok');renderAll();return true;
   }catch(e){
     const msg=e.message==='Failed to fetch'?'Network/CORS blocked – open this file locally or host it yourself':e.message;
     setStatus('Error: '+msg,'err');$('#s_msg').textContent=msg;return false;
@@ -411,15 +422,82 @@ function progCard(title,pts,o,deltaFn){
   return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the rolling 42-day estimate at that date.${o.invert?' Faster is higher on this chart.':''}</div></div>`;
 }
 function progBlock(){
-  const swim=histSeries('swim'),bike=histSeries('bike'),run=histSeries('run');
-  return `<div class="grid three">
-    ${progCard('🏊 Swim CSS progression',swim,{col:'#38bdf8',fmt:v=>fmtSwim(v)+' /100y',axis:fmtSwim,invert:true,id:'Swim CSS'},(a,b)=>{const d=Math.abs(b-a);return{good:b<=a,txt:(d<.05?'no change':d.toFixed(1)+' sec/100y '+(b<=a?'faster':'slower'))}})}
-    ${progCard('🏃 Run critical pace progression',run,{col:COL.run,fmt:v=>fmtPace(v)+' /mi',invert:true,id:'Run critical pace'},(a,b)=>{const sec=Math.abs(Math.round((b-a)*60));return{good:b<=a,txt:sec+' sec/mi '+(b<=a?'faster':'slower')}})}
+  return `<div class="grid two">
+    ${thrCard('run')}
+    ${thrCard('bike')}
     ${decCard('run')}
-    ${progCard('🚴 Cycling eFTP progression',bike,{col:COL.bike,fmt:v=>Math.round(v)+' W',invert:false,id:'Cycling eFTP'},(a,b)=>({good:b>=a,txt:(b>=a?'+':'')+Math.round(b-a)+' W'}))}
     ${decCard('bike')}
   </div>`;
 }
+
+/* ---------- run threshold & cycling FTP graphs (entered by hand, asked for every Monday) ---------- */
+const THR_START='2026-11-01',THR_RUN0=8+18/60,THR_BIKE0=175;
+let thrLog=store.get('tp_thrlog',null);
+if(!thrLog||!thrLog.run||!thrLog.bike){thrLog={run:{[THR_START]:THR_RUN0},bike:{[THR_START]:THR_BIKE0},done:''};store.set('tp_thrlog',thrLog)}
+const fmtDateY=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+const thisMon=()=>ymd(monday(new Date()));
+function thrSeries(k){
+  if(data&&data.demo){const out=[],t=new Date();let i=0;for(let d=pd(THR_START);d<=t;d=addDays(d,7),i++)out.push({d:ymd(d),v:k==='run'?THR_RUN0-i*0.02:THR_BIKE0+i*2.5});
+    return out.length?out:[{d:THR_START,v:k==='run'?THR_RUN0:THR_BIKE0}]}
+  return Object.keys(thrLog[k]).sort().map(d=>({d,v:thrLog[k][d]})).filter(x=>x.v>0);
+}
+function thrDue(){ // asked once per week: until you save an entry for both, save one entry, or skip the week
+  if(!data||data.demo)return false;const m=thisMon(),has=k=>Object.keys(thrLog[k]).some(d=>d>=m);
+  return thrLog.done!==m&&!(has('run')&&has('bike'));
+}
+function thrPrompt(){
+  if(!thrDue())return '';
+  const td=ymd(new Date()),lockOff=!$('#lock')||$('#lock').classList.contains('hide');
+  if(store.get('tp_thrasked','')!==td&&lockOff){store.set('tp_thrasked',td);setTimeout(()=>{if(thrDue()&&!$('#dlgThr').open)openThr()},400)} // pop the form up once a day while an update is due
+  return `<div class="card" style="border-color:#38bdf8"><h2 style="margin-top:0">📅 Weekly update</h2><p class="small" style="margin:0 0 10px">Time for this week's entry: what are your current run threshold pace and cycling FTP?</p><div class="row"><button class="btn" onclick="openThr()">Update now</button><button class="btn alt" onclick="thrSkip()">Skip this week</button></div></div>`;
+}
+function thrChart(pts,o){ // o: {col,fmt,axis,invert,flat,id}
+  const W=560,H=210,pl=48,pr=18,pt=16,pb=28;
+  const t0=pd(pts[0].d).getTime(),end=Math.max(pd(pts[pts.length-1].d).getTime(),new Date().setHours(0,0,0,0)),span=Math.max(864e5,end-t0);
+  let mn=Math.min(...pts.map(p=>p.v)),mx=Math.max(...pts.map(p=>p.v));const pad2=(mx-mn)>0?(mx-mn)*0.2:mx*o.flat;mn-=pad2;mx+=pad2;
+  const X=d=>pl+(pd(d).getTime()-t0)/span*(W-pl-pr),Y=v=>{const f=(v-mn)/(mx-mn);return o.invert?pt+f*(H-pt-pb):H-pb-f*(H-pt-pb)};
+  let g='';
+  for(let i=0;i<=3;i++){const v=mn+(mx-mn)*i/3,y=Y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#27325a"/><text x="${pl-6}" y="${(y+4).toFixed(1)}" fill="#8b97c4" font-size="11" text-anchor="end">${o.axis(v)}</text>`}
+  if(pts.length>1){const line=pts.map((p,i)=>`${i?'L':'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+    g+=`<path d="${line} L${X(pts[pts.length-1].d).toFixed(1)},${H-pb} L${X(pts[0].d).toFixed(1)},${H-pb} Z" fill="${o.col}" opacity=".08"/><path d="${line}" fill="none" stroke="${o.col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`}
+  pts.forEach((p,i)=>{const last=i===pts.length-1;g+=`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last?5:3.5}" fill="${last?o.col:'#141b30'}" stroke="${o.col}" stroke-width="2"><title>${esc(fmtDateY(pd(p.d)))}: ${o.fmt(p.v)}</title></circle>`});
+  g+=`<text x="${pl}" y="${H-8}" fill="#8b97c4" font-size="11" text-anchor="start">${esc(fmtDateY(pd(pts[0].d)))}</text><text x="${W-pr}" y="${H-8}" fill="#8b97c4" font-size="11" text-anchor="end">${esc(fmtDateY(new Date(end)))}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${o.id} graph">${g}</svg>`;
+}
+function thrCard(k){
+  const run=k==='run',demo=!!(data&&data.demo),pts=thrSeries(k),title=run?'🏃 Run threshold graph':'🚴 Cycling FTP graph';
+  const add=demo?'':`<button class="btn alt sm" onclick="openThr()">Add entry</button>`;
+  if(!pts.length)return `<div class="card"><h2>${title}</h2><p class="small muted">No entries yet.</p>${add}</div>`;
+  const o=run?{col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,flat:.03,id:'Run threshold'}:{col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,flat:.05,id:'Cycling FTP'};
+  const a=pts[0],b=pts[pts.length-1];let head=`<b style="font-size:24px">${o.fmt(b.v)}</b>`;
+  if(pts.length>1){const dv=run?(a.v-b.v)*60:b.v-a.v;
+    head+=` <span class="small" style="color:${dv>=0?'var(--ok)':'var(--bad)'}">${run?Math.abs(Math.round(dv))+' sec/mi '+(dv>=0?'faster':'slower'):(dv>=0?'+':'')+Math.round(dv)+' W'} since ${esc(fmtDateY(pd(a.d)))}</span>`}
+  else head+=` <span class="small muted">set ${esc(fmtDateY(pd(a.d)))}</span>`;
+  const rows=[...pts].reverse().map(p=>`<tr><td>${esc(fmtDateY(pd(p.d)))}</td><td>${o.fmt(p.v)}</td><td style="text-align:right">${demo?'':`<button class="btn alt sm" aria-label="Remove entry" onclick="thrDel('${k}','${p.d}')">Remove</button>`}</td></tr>`).join('');
+  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${thrChart(pts,o)}
+    <div class="row" style="align-items:center;margin-top:6px"><span class="small muted">${demo?'Demo data':'Entered by you · last entry '+esc(fmtDateY(pd(b.d)))}</span><span class="sp"></span>${add}</div>
+    <details style="margin-top:8px"><summary class="small muted">All entries (${pts.length})</summary><table style="margin-top:6px">${rows}</table></details></div>`;
+}
+const parsePaceStr=v=>{const m=String(v).trim().match(/^(\d{1,2}):([0-5]\d)$/);return m?+m[1]+(+m[2])/60:null};
+function openThr(){
+  const last=k=>{const d=Object.keys(thrLog[k]).sort().pop();return d?thrLog[k][d]:null},lr=last('run'),lb=last('bike');
+  $('#th_date').value=ymd(new Date());$('#th_run').value='';$('#th_bike').value='';
+  $('#th_run').placeholder=lr?'last: '+fmtPace(lr):'e.g. 8:18';$('#th_bike').placeholder=lb?'last: '+Math.round(lb):'e.g. 175';
+  $('#th_msg').textContent='';$('#th_skip').classList.toggle('hide',!thrDue());$('#dlgThr').showModal();
+}
+function thrSave(){
+  const msg=$('#th_msg'),date=$('#th_date').value,rv=$('#th_run').value.trim(),bv=$('#th_bike').value.trim(),out={};
+  msg.textContent='';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){msg.textContent='Choose a date.';return}
+  if(date>ymd(new Date())){msg.textContent="The date can't be in the future.";return}
+  if(rv){const v=parsePaceStr(rv);if(v===null||v<4||v>20){msg.textContent='Run pace should look like 8:18 (minutes:seconds per mile).';return}out.run=v}
+  if(bv){const w=+bv;if(!/^\d{2,3}$/.test(bv)||w<50||w>600){msg.textContent='FTP should be a whole number of watts, such as 175.';return}out.bike=w}
+  if(out.run===undefined&&out.bike===undefined){msg.textContent='Enter your run pace, your FTP, or both.';return}
+  if(out.run!==undefined)thrLog.run[date]=out.run;if(out.bike!==undefined)thrLog.bike[date]=out.bike;
+  thrLog.done=thisMon();store.set('tp_thrlog',thrLog);$('#dlgThr').close();renderDash();
+}
+function thrSkip(){thrLog.done=thisMon();store.set('tp_thrlog',thrLog);if($('#dlgThr').open)$('#dlgThr').close();renderDash()}
+function thrDel(k,d){delete thrLog[k][d];store.set('tp_thrlog',thrLog);renderDash()}
 
 /* ---------- running heart decoupling (aerobic drift) ---------- */
 const DEC={run:{re:/Run/,title:'Run heart decoupling',what:'run',pair:'Pace-to-heart-rate',col:'#f472b6'},bike:{re:/Ride/,title:'Cycling heart decoupling',what:'ride',pair:'Power-to-heart-rate',col:'#fb923c'}};
@@ -817,7 +895,7 @@ function renderDash(){
   if(!ST){el.innerHTML=`<div class="card"><h2>Welcome to TriPulse</h2><p class="muted">Connect your intervals.icu account to analyze your last 4 weeks of training and build a data-driven triathlon plan.</p><button class="btn" onclick="$('#dlg').showModal()">Connect intervals.icu</button> <button class="btn alt" onclick="demoData()">Try demo data</button></div>`;return}
   const k=(l,v,s)=>`<div class="kpi"><span>${l}</span><b>${v}</b><em class="muted">${s||''}</em></div>`;
   const tr=ST.trend;
-  el.innerHTML=`${readyBlock()}
+  el.innerHTML=`${thrPrompt()}${readyBlock()}
   <div class="grid kpis" style="margin-bottom:18px">
     ${k('Avg weekly hours',ST.avgH.toFixed(1)+'h','last 4 weeks')}
     ${k('Avg weekly load',Math.round(ST.avgL),'training load')}
@@ -1617,7 +1695,7 @@ async function cloudPush(force){
   if(!force&&localEmpty()){cloudStatus('☁ nothing to save yet');return}
   try{
     let up=localUpdated();if(!up||force){up=Date.now();try{localStorage.setItem('tp_updated',String(up))}catch(e){}}
-    const d={updated:up,state:JSON.stringify({goals,weeks:weeksLog,planned:plannedLog,wlb:wLb,road})};
+    const d={updated:up,state:JSON.stringify({goals,weeks:weeksLog,planned:plannedLog,wlb:wLb,road,thr:thrLog})};
     if(fbOpts.creds&&cfg.id&&cfg.key)d.cfg={id:cfg.id,key:cfg.key};
     await fb.fs.setDoc(fbDoc(),d);setSynced(up);
     diag={cloud:counts({goals,weeks:weeksLog,road})+' (just saved)',result:'saved to cloud'};
@@ -1626,7 +1704,7 @@ async function cloudPush(force){
 }
 function applyRemote(b){
   cloudApplying=true;
-  goals=b.goals||[];weeksLog=b.weeks||{};plannedLog=b.planned||{};road=b.road||null;if(b.wlb)wLb=b.wlb;
+  goals=b.goals||[];weeksLog=b.weeks||{};plannedLog=b.planned||{};road=b.road||null;if(b.wlb)wLb=b.wlb;if(b.thr&&b.thr.run&&b.thr.bike){thrLog=b.thr;store.set('tp_thrlog',thrLog)}
   store.set('tp_goals',goals);store.set('tp_weeks',weeksLog);store.set('tp_planned',plannedLog);store.set('tp_road',road);store.set('tp_wlb',wLb);
   try{localStorage.setItem('tp_updated',String(b.updated||Date.now()))}catch(e){}
   cloudApplying=false;pruneWeeks();curWeek=weeksLog[$('#c_week').value]||null;renderAll();
