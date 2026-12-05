@@ -407,7 +407,7 @@ function thrChart(pts,o){ // o: {col,fmt,axis,invert,flat,id}
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${o.id} graph">${g}</svg>`;
 }
 function thrCard(k){
-  const run=k==='run',demo=!!(data&&data.demo),pts=thrSeries(k),title=run?'🏃 Run threshold graph':'🚴 Cycling FTP graph';
+  const run=k==='run',demo=!!(data&&data.demo),pts=thrSeries(k),title=run?'🏃 Run threshold':'🚴 Cycling FTP';
   const add=demo?'':`<button class="btn alt sm" onclick="openThr()">Add entry</button>`;
   if(!pts.length)return `<div class="card"><h2>${title}</h2><p class="small muted">No entries yet.</p>${add}</div>`;
   const o=run?{col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,flat:.03,id:'Run threshold'}:{col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,flat:.05,id:'Cycling FTP'};
