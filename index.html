@@ -283,15 +283,15 @@ async function sync(){
       api(`/athlete/${cfg.id}/athlete-summary?start=${o}&end=${n}`).catch(()=>[]),
       api(`/athlete/${cfg.id}/pace-curves?type=Swim&curves=42d`).catch(()=>null)]);
     data={acts,well,summary:Array.isArray(sumr)?sumr:(sumr&&sumr.list)||[],curveErr:errs,...derive(acts,pcr,rcr,scr),settings:ath.sportSettings||[],name:ath.name||cfg.id,demo:false,at:Date.now()};
-    store.set('tp_data',data);setStatus('Connected · '+esc(data.name),'ok');renderAll();return true;
+    store.set('tp_data',data);setStatus('Connected · '+esc(data.name),'ok');recordNow();renderAll();loadHist().then(renderDash).catch(()=>{});return true;
   }catch(e){
     const msg=e.message==='Failed to fetch'?'Network/CORS blocked – open this file locally or host it yourself':e.message;
     setStatus('Error: '+msg,'err');$('#s_msg').textContent=msg;return false;
   }
 }
 /* ---------- threshold progression (eFTP + run pace) ---------- */
-let hist=store.get('tp_hist',{bike:{},run:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};if(!hist.swim)hist.swim={};
-const HIST_WEEKS=16;
+let hist=store.get('tp_hist52',{bike:{},run:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};
+const HIST_WEEKS=52,HIST_BATCH=13;let histBusy=false;
 const curveList=r=>!r?[]:Array.isArray(r)?r:(r.list||r.curves||(r.secs?[r]:[]));
 const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
 const swimYdFromCS=cs=>100/cs*0.9144;     // m/s -> seconds per 100 yd
@@ -301,47 +301,49 @@ function swimCssNow(){ // seconds per 100 yd: 42-day swim curve if available, el
   if(data.swimCS&&data.swimCS.v>0)return{v:swimYdFromCS(data.swimCS.v),src:data.swimCS.src,curve:true};
   const c=thresholds().css;return c?{v:c*0.9144,src:'intervals.icu swim threshold',curve:false}:null;
 }
-function recordNow(){ // remember today's 42-day values so the graph keeps growing even if history can't be fetched
+function recordNow(){ // remember today's 42-day values so the graphs keep growing even if past curves can't be fetched
   if(!data||data.demo)return;const t=ymd(new Date());
   if(data.eftp&&data.eftp.v>0)hist.bike[t]=data.eftp.v;
   if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
-  {const sc=swimCssNow();if(sc)hist.swim[t]=sc.v}
-  store.set('tp_hist',hist);
+  for(const k of ['bike','run'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d]; // keep one point a week, plus today
+  store.set('tp_hist52',hist);
 }
-async function loadHist(){ // one rolling 42-day curve for each of the last 16 week-ends
-  if(!data||data.demo||!cfg.id||!cfg.key)return;
-  const t=new Date(),wins=[];
-  for(let i=HIST_WEEKS;i>=1;i--){const e=addDays(t,-7*i);wins.push({s:ymd(addDays(e,-41)),e:ymd(e)})}
-  const q=wins.map(w=>`r.${w.s}.${w.e}`).join(',');
-  const [pcr,rcr,scr]=await Promise.all([
-    api(`/athlete/${cfg.id}/power-curves?type=Ride&curves=${q}`).catch(()=>null),
-    api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null),
-    api(`/athlete/${cfg.id}/pace-curves?type=Swim&curves=${q}`).catch(()=>null)]);
-  const pl=curveList(pcr),rl=curveList(rcr),sl=curveList(scr);
-  const pick=(l,w,i)=>l.find(c=>c&&String(c.id||'').includes(w.e))||(l.length===wins.length?l[i]:null);
-  wins.forEach((w,i)=>{
-    const pc=pick(pl,w,i);
-    if(pc){const f=pc.mmp_model&&pc.mmp_model.ftp>0?pc.mmp_model.ftp:fitLine(pc,false);if(f>80&&f<600)hist.bike[w.e]=f}
-    const rc=pick(rl,w,i);
-    if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)hist.run[w.e]=paceFromCS(cs)}
-    const sc=pick(sl,w,i);
-    if(sc){const cs=fitSwimCS(sc);if(cs)hist.swim[w.e]=swimYdFromCS(cs)}
-  });
-  recordNow();store.set('tp_hist',hist);
+async function loadHist(){ // a 42-day curve ending on each of the last 52 Sundays; weeks already loaded are not fetched again
+  if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
+  const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
+  for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
+  const need=ends.filter(e=>hist.bike[e]===undefined||hist.run[e]===undefined).reverse();
+  if(!need.length)return;histBusy=true;renderDash();
+  try{
+    for(let c=0;c<need.length;c+=HIST_BATCH){
+      const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
+      const [pcr,rcr]=await Promise.all([
+        api(`/athlete/${cfg.id}/power-curves?type=Ride&curves=${q}`).catch(()=>null),
+        api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null)]);
+      const pl=curveList(pcr),rl=curveList(rcr),pick=(l,e,i)=>l.find(x=>x&&String(x.id||'').includes(e))||(l.length===chunk.length?l[i]:null);
+      chunk.forEach((e,i)=>{ // 0 = asked, nothing found (so it isn't asked again); only set when intervals.icu answered
+        if(pcr){const pc=pick(pl,e,i);let f=0;if(pc){const x=pc.mmp_model&&pc.mmp_model.ftp>0?pc.mmp_model.ftp:fitLine(pc,false);if(x>80&&x<600)f=x}hist.bike[e]=f}
+        if(rcr){const rc=pick(rl,e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v}
+      });
+      store.set('tp_hist52',hist);renderDash();
+    }
+  }catch(e){}
+  histBusy=false;recordNow();renderDash();
 }
 function demoHist(){
-  const t=new Date(),b=[],r=[],w=[];
+  const t=new Date(),b=[],r=[];
   for(let i=HIST_WEEKS;i>=0;i--){const d=ymd(addDays(t,-7*i)),k=HIST_WEEKS-i;
-    b.push({d,v:222+k*1.0+Math.sin(k/2)*2});r.push({d,v:9.35-k*0.028+Math.cos(k/2)*0.03});w.push({d,v:84-k*0.28+Math.sin(k/2)*0.4})}
-  return{bike:b,run:r,swim:w};
+    b.push({d,v:205+k*0.45+Math.sin(k/3)*2.5});r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04})}
+  return{bike:b,run:r};
 }
-function histSeries(k){
+function histSeries(k){ // previous 52 weeks
   if(data&&data.demo&&data.hist)return data.hist[k]||[];
-  return Object.keys(hist[k]||{}).sort().map(d=>({d,v:hist[k][d]})).filter(x=>x.v>0);
+  const cut=ymd(addDays(new Date(),-7*HIST_WEEKS));
+  return Object.keys(hist[k]||{}).filter(d=>d>=cut).sort().map(d=>({d,v:hist[k][d]})).filter(x=>x.v>0);
 }
 function progChart(pts,o){ // o: {col,fmt,invert,id}
   const W=560,H=210,pl=48,pr=18,pt=16,pb=28;
-  if(pts.length<2)return `<p class="small muted" style="margin:0">Not enough history yet. Past 42-day curves load when you sync; if intervals.icu doesn't return them, a point is saved each time you sync and the line fills in over the coming weeks.</p>`;
+  if(pts.length<2)return `<p class="small muted" style="margin:0">${histBusy?'Loading 52 weeks of history from intervals.icu…':"Not enough history yet. Past 42-day curves load when you sync; if intervals.icu doesn't return them, a point is saved each time you sync and the line fills in over the coming weeks."}</p>`;
   const t0=pd(pts[0].d).getTime(),t1=pd(pts[pts.length-1].d).getTime(),span=Math.max(1,t1-t0);
   let mn=Math.min(...pts.map(p=>p.v)),mx=Math.max(...pts.map(p=>p.v));const pad2=(mx-mn||mx*0.04)*0.15;mn-=pad2;mx+=pad2;
   const X=d=>pl+(pd(d).getTime()-t0)/span*(W-pl-pr);
@@ -351,17 +353,24 @@ function progChart(pts,o){ // o: {col,fmt,invert,id}
   const line=pts.map((p,i)=>`${i?'L':'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
   const area=`${line} L${X(pts[pts.length-1].d).toFixed(1)},${H-pb} L${X(pts[0].d).toFixed(1)},${H-pb} Z`;
   g+=`<path d="${area}" fill="${o.col}" opacity=".08"/><path d="${line}" fill="none" stroke="${o.col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-  pts.forEach((p,i)=>{const last=i===pts.length-1;g+=`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last?5:3}" fill="${last?o.col:'#141b30'}" stroke="${o.col}" stroke-width="2"><title>${fmtDate(pd(p.d))}: ${o.fmt(p.v)}</title></circle>`});
+  pts.forEach((p,i)=>{const last=i===pts.length-1;g+=`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last?5:3}" fill="${last?o.col:'#141b30'}" stroke="${o.col}" stroke-width="2"><title>${fmtDateY(pd(p.d))}: ${o.fmt(p.v)}</title></circle>`});
   const mid=pts[Math.floor(pts.length/2)];
-  [[pts[0],'start'],[mid,'middle'],[pts[pts.length-1],'end']].forEach(([p,a])=>{g+=`<text x="${X(p.d).toFixed(1)}" y="${H-8}" fill="#8b97c4" font-size="11" text-anchor="${a}">${fmtDate(pd(p.d))}</text>`});
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${o.id} progression">${g}</svg>`;
+  [[pts[0],'start'],[mid,'middle'],[pts[pts.length-1],'end']].forEach(([p,a])=>{g+=`<text x="${X(p.d).toFixed(1)}" y="${H-8}" fill="#8b97c4" font-size="11" text-anchor="${a}">${fmtDateY(pd(p.d))}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${o.id}">${g}</svg>`;
 }
 function progCard(title,pts,o,deltaFn){
   let head='<span class="muted small">no data yet</span>';
   if(pts.length>=2){const a=pts[0],b=pts[pts.length-1],d=deltaFn(a.v,b.v);
-    head=`<b style="font-size:24px">${o.fmt(b.v)}</b> <span class="small" style="color:${d.good?'var(--ok)':'var(--bad)'}">${d.txt} since ${fmtDate(pd(a.d))}</span>`}
+    head=`<b style="font-size:24px">${o.fmt(b.v)}</b> <span class="small" style="color:${d.good?'var(--ok)':'var(--bad)'}">${d.txt} since ${fmtDateY(pd(a.d))}</span>`}
   else if(pts.length===1)head=`<b style="font-size:24px">${o.fmt(pts[0].v)}</b>`;
-  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the rolling 42-day estimate at that date.${o.invert?' Faster is higher on this chart.':''}</div></div>`;
+  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the 42-day estimate at that date, over the previous 52 weeks.${o.invert?' Faster is higher on this chart.':''}${histBusy?' Loading history…':''}</div></div>`;
+}
+function csBlock(){
+  const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running critical speed, 42-day, previous 52 weeks'},bike={col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,id:'Cycling eFTP, 42-day, previous 52 weeks'};
+  return `<div class="grid two">
+    ${progCard('🏃 Running critical speed · 42-day',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
+    ${progCard('🚴 Cycling eFTP · 42-day',histSeries('bike'),bike,(a,b)=>({good:b>=a,txt:(b>=a?'+':'')+Math.round(b-a)+' W'}))}
+  </div>`;
 }
 function progBlock(){
   return `<div class="grid two">
@@ -844,6 +853,7 @@ function renderDash(){
     ${k('Volume trend',(tr>=0?'+':'')+tr.toFixed(0)+'%','recent 2 wks vs first 2')}
   </div>
   ${fitTrend()}
+  ${csBlock()}
   ${progBlock()}
   ${trendBlock()}
   ${predBlock()}
