@@ -168,6 +168,16 @@ details.card>summary{cursor:pointer;font-weight:700}
   <div class="row"><button class="btn" onclick="crSave()">Save course</button><button class="btn alt" onclick="$('#dlgCourse').close()">Cancel</button></div>
 </dialog>
 
+<dialog id="dlgFtp">
+  <h2 style="margin-top:0">🚴 Add FTP entry</h2>
+  <p class="small muted">Enter your FTP in watts and the date it applies to. An entry on the same date replaces the earlier one.</p>
+  <div class="rsform">
+    <div><label>Date</label><input type="date" id="ftp_date"></div>
+    <div><label>Cycling FTP (watts)</label><input id="ftp_w" inputmode="numeric" placeholder="e.g. 175"></div>
+  </div>
+  <p class="small" id="ftp_msg" style="color:var(--bad)"></p>
+  <div class="row"><button class="btn" onclick="ftpSave()">Save</button><button class="btn alt" onclick="$('#dlgFtp').close()">Cancel</button></div>
+</dialog>
 <dialog id="dlgResult">
   <h2 style="margin-top:0">🏁 Race result – <span id="rs_name"></span></h2>
   <p class="small muted">Enter times as h:mm:ss, or mm:ss for transitions and short legs.</p>
@@ -184,7 +194,7 @@ details.card>summary{cursor:pointer;font-weight:700}
 </dialog>
 <dialog id="dlg2">
   <h2 style="margin-top:0">☁ Cloud sync (Firebase)</h2>
-  <p class="small muted">Saves your goals and race results to your own private Firebase database so any computer you sign in on has the same data.</p>
+  <p class="small muted">Saves your goals, race results and FTP entries to your own private Firebase database so any computer you sign in on has the same data.</p>
   <div id="fbSetup">
     <label>Firebase web config</label>
     <textarea id="fb_cfg" rows="5" style="width:100%;background:#0d1328;border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:8px;font:12px monospace" placeholder='Firebase console → Project settings → Your apps → paste the firebaseConfig object here'></textarea>
@@ -240,7 +250,7 @@ const ICON={swim:'🏊',bike:'🚴',run:'🏃',strength:'🏋️',race:'🏁',ot
 const COL={swim:'#38bdf8',bike:'#f59e0b',run:'#34d399',other:'#a78bfa'};
 const sportOf=t=>{t=t||'';if(/swim/i.test(t))return 'swim';if(/ride|bike|cycl/i.test(t))return 'bike';if(/run/i.test(t))return 'run';return 'other'};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}cloudMark(k)}};
-const SYNC_KEYS=['tp_goals','tp_wlb'];
+const SYNC_KEYS=['tp_goals','tp_wlb','tp_ftp'];
 let cloudApplying=false,cloudTimer=null,appReady=false;
 const localUpdated=()=>{try{return Number(localStorage.getItem('tp_updated'))||0}catch(e){return 0}};
 function cloudMark(k){if(!appReady||cloudApplying||!SYNC_KEYS.includes(k))return;try{localStorage.setItem('tp_updated',String(Date.now()))}catch(e){}clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,3000)}
@@ -280,7 +290,7 @@ async function sync(){
 }
 /* ---------- threshold progression (eFTP + run pace) ---------- */
 let hist=store.get('tp_hist52',{bike:{},run:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};
-const HIST_WEEKS=52,HIST_BATCH=13;let histBusy=false;
+const HIST_WEEKS=53,HIST_BATCH=13;let histBusy=false;
 const curveList=r=>!r?[]:Array.isArray(r)?r:(r.list||r.curves||(r.secs?[r]:[]));
 const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
 const swimYdFromCS=cs=>100/cs*0.9144;     // m/s -> seconds per 100 yd
@@ -290,44 +300,40 @@ function swimCssNow(){ // seconds per 100 yd: 42-day swim curve if available, el
   if(data.swimCS&&data.swimCS.v>0)return{v:swimYdFromCS(data.swimCS.v),src:data.swimCS.src,curve:true};
   const c=thresholds().css;return c?{v:c*0.9144,src:'intervals.icu swim threshold',curve:false}:null;
 }
-function recordNow(){ // remember today's 42-day values so the graphs keep growing even if past curves can't be fetched
+function recordNow(){ // remember today's 42-day run value so the graph keeps growing even if past curves can't be fetched
   if(!data||data.demo)return;const t=ymd(new Date());
-  if(data.eftp&&data.eftp.v>0)hist.bike[t]=data.eftp.v;
   if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
-  for(const k of ['bike','run'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d]; // keep one point a week, plus today
+  for(const d of Object.keys(hist.run))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist.run[d]; // one point a week, plus today
   store.set('tp_hist52',hist);
 }
-async function loadHist(){ // a 42-day curve ending on each of the last 52 Sundays; weeks already loaded are not fetched again
+async function loadHist(){ // a 42-day pace curve ending on each of the last ~53 Sundays; weeks already loaded are not fetched again
   if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
   const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
   for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
-  const need=ends.filter(e=>hist.bike[e]===undefined||hist.run[e]===undefined).reverse();
+  const need=ends.filter(e=>hist.run[e]===undefined).reverse();
   if(!need.length)return;histBusy=true;renderDash();
   try{
     for(let c=0;c<need.length;c+=HIST_BATCH){
       const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
-      const [pcr,rcr]=await Promise.all([
-        api(`/athlete/${cfg.id}/power-curves?type=Ride&curves=${q}`).catch(()=>null),
-        api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null)]);
-      const pl=curveList(pcr),rl=curveList(rcr),pick=(l,e,i)=>l.find(x=>x&&String(x.id||'').includes(e))||(l.length===chunk.length?l[i]:null);
-      chunk.forEach((e,i)=>{ // 0 = asked, nothing found (so it isn't asked again); only set when intervals.icu answered
-        if(pcr){const pc=pick(pl,e,i);let f=0;if(pc){const x=pc.mmp_model&&pc.mmp_model.ftp>0?pc.mmp_model.ftp:fitLine(pc,false);if(x>80&&x<600)f=x}hist.bike[e]=f}
-        if(rcr){const rc=pick(rl,e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v}
-      });
-      store.set('tp_hist52',hist);renderDash();
+      const rcr=await api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null);
+      const rl=curveList(rcr),pick=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
+      if(rcr){ // 0 = asked, nothing found (so it isn't asked again); only set when intervals.icu answered
+        chunk.forEach((e,i)=>{const rc=pick(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
+        store.set('tp_hist52',hist);
+      }
+      renderDash();
     }
   }catch(e){}
   histBusy=false;recordNow();renderDash();
 }
 function demoHist(){
-  const t=new Date(),b=[],r=[];
-  for(let i=HIST_WEEKS;i>=0;i--){const d=ymd(addDays(t,-7*i)),k=HIST_WEEKS-i;
-    b.push({d,v:205+k*0.45+Math.sin(k/3)*2.5});r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04})}
-  return{bike:b,run:r};
+  const t=new Date(),r=[];
+  for(let i=HIST_WEEKS;i>=0;i--){const k=HIST_WEEKS-i;r.push({d:ymd(addDays(t,-7*i)),v:9.2-k*0.015+Math.cos(k/3)*0.04})}
+  return{bike:[],run:r};
 }
-function histSeries(k){ // previous 52 weeks
-  if(data&&data.demo&&data.hist)return data.hist[k]||[];
-  const cut=ymd(addDays(new Date(),-7*HIST_WEEKS));
+function histSeries(k){ // rolling 12 months
+  const c=new Date();c.setFullYear(c.getFullYear()-1);const cut=ymd(c);
+  if(data&&data.demo&&data.hist)return(data.hist[k]||[]).filter(p=>p.d>=cut);
   return Object.keys(hist[k]||{}).filter(d=>d>=cut).sort().map(d=>({d,v:hist[k][d]})).filter(x=>x.v>0);
 }
 function progChart(pts,o){ // o: {col,fmt,invert,id}
@@ -352,13 +358,60 @@ function progCard(title,pts,o,deltaFn){
   if(pts.length>=2){const a=pts[0],b=pts[pts.length-1],d=deltaFn(a.v,b.v);
     head=`<b style="font-size:24px">${o.fmt(b.v)}</b> <span class="small" style="color:${d.good?'var(--ok)':'var(--bad)'}">${d.txt} since ${fmtDateY(pd(a.d))}</span>`}
   else if(pts.length===1)head=`<b style="font-size:24px">${o.fmt(pts[0].v)}</b>`;
-  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the 42-day estimate at that date, over the previous 52 weeks.${o.invert?' Faster is higher on this chart.':''}${histBusy?' Loading history…':''}</div></div>`;
+  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the 42-day critical speed (your threshold pace) at that date, over a rolling 12 months.${o.invert?' Faster is higher on this chart.':''}${histBusy?' Loading history…':''}</div></div>`;
 }
+/* ---------- cycling FTP: entered by hand, shown over a rolling 12 months ---------- */
+const FTP_START='2026-11-01',FTP0=175;
+let ftpLog=store.get('tp_ftp',null);
+if(!ftpLog||!ftpLog.e){ftpLog={e:{[FTP_START]:FTP0}};
+  const old=store.get('tp_thrlog',null);if(old&&old.bike)Object.keys(old.bike).forEach(d=>{if(old.bike[d]>0)ftpLog.e[d]=old.bike[d]}); // keep entries made in the earlier version
+  store.set('tp_ftp',ftpLog)}
+function ftpSeries(){
+  if(data&&data.demo){const out=[],t=new Date();for(let i=11;i>=0;i--)out.push({d:ymd(new Date(t.getFullYear(),t.getMonth()-i,1)),v:190+(11-i)*3.5});return out}
+  return Object.keys(ftpLog.e).sort().map(d=>({d,v:ftpLog.e[d]})).filter(x=>x.v>0);
+}
+function ftpChart(pts){
+  const W=560,H=214,pl=48,pr=18,pt=16,pb=32,t=new Date();t.setHours(0,0,0,0);const ws=new Date(t);ws.setFullYear(ws.getFullYear()-1);
+  const X=d=>pl+Math.min(1,Math.max(0,(pd(d).getTime()-ws.getTime())/(t-ws)))*(W-pl-pr);
+  let mn=Math.min(...pts.map(p=>p.v)),mx=Math.max(...pts.map(p=>p.v));const pad=(mx-mn)>0?(mx-mn)*0.2:mx*0.05;mn-=pad;mx+=pad;
+  const Y=v=>H-pb-(v-mn)/(mx-mn)*(H-pt-pb);let g='';
+  for(let i=0;i<=3;i++){const v=mn+(mx-mn)*i/3,y=Y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#27325a"/><text x="${pl-6}" y="${(y+4).toFixed(1)}" fill="#8b97c4" font-size="11" text-anchor="end">${Math.round(v)}</text>`}
+  for(let m=new Date(ws.getFullYear(),ws.getMonth()+1,1);m<=t;m=new Date(m.getFullYear(),m.getMonth()+1,1)){const x=X(ymd(m)).toFixed(1),lbl=m.toLocaleDateString(undefined,m.getMonth()===0?{month:'short',year:'2-digit'}:{month:'short'});
+    g+=`<line x1="${x}" x2="${x}" y1="${H-pb}" y2="${H-pb+4}" stroke="#27325a"/><text x="${x}" y="${H-10}" fill="#8b97c4" font-size="11" text-anchor="middle">${lbl}</text>`}
+  if(pts.length>1)g+=`<path d="${pts.map((p,i)=>`${i?'L':'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ')}" fill="none" stroke="${COL.bike}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const lp=pts[pts.length-1];if(pd(lp.d)<t)g+=`<line x1="${X(lp.d).toFixed(1)}" x2="${W-pr}" y1="${Y(lp.v).toFixed(1)}" y2="${Y(lp.v).toFixed(1)}" stroke="${COL.bike}" stroke-width="2" stroke-dasharray="5 4" opacity=".7"/>`; // FTP is assumed unchanged until the next entry
+  pts.forEach((p,i)=>{const last=i===pts.length-1;g+=`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last?5:3.5}" fill="${last?COL.bike:'#141b30'}" stroke="${COL.bike}" stroke-width="2"><title>${esc(fmtDateY(pd(p.d)))}: ${Math.round(p.v)} W</title></circle>`});
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Cycling FTP, rolling 12 months">${g}</svg>`;
+}
+function ftpCard(){
+  const demo=!!(data&&data.demo),title='🚴 Cycling FTP',add=demo?'':`<button class="btn alt sm" onclick="openFtp()">Add entry</button>`;
+  const w=new Date();w.setHours(0,0,0,0);w.setFullYear(w.getFullYear()-1);const all=ftpSeries(),pts=all.filter(p=>p.d>=ymd(w));
+  if(!pts.length){const l=all[all.length-1];return `<div class="card"><h2>${title}</h2><p class="small muted">${l?'No entries in the last 12 months. Latest: '+Math.round(l.v)+' W on '+esc(fmtDateY(pd(l.d)))+'.':'No entries yet.'}</p>${add}</div>`}
+  const a=pts[0],b=pts[pts.length-1];let head=`<b style="font-size:24px">${Math.round(b.v)} W</b>`;
+  if(pts.length>1){const dv=b.v-a.v;head+=` <span class="small" style="color:${dv>=0?'var(--ok)':'var(--bad)'}">${dv>=0?'+':''}${Math.round(dv)} W since ${esc(fmtDateY(pd(a.d)))}</span>`}
+  else head+=` <span class="small muted">set ${esc(fmtDateY(pd(a.d)))}</span>`;
+  const rows=[...pts].reverse().map(p=>`<tr><td>${esc(fmtDateY(pd(p.d)))}</td><td>${Math.round(p.v)} W</td><td style="text-align:right">${demo?'':`<button class="btn alt sm" aria-label="Remove entry" onclick="ftpDel('${p.d}')">Remove</button>`}</td></tr>`).join('');
+  return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${ftpChart(pts)}
+    <div class="row" style="align-items:center;margin-top:6px"><span class="small muted">${demo?'Demo data':'Entered by you · rolling 12 months · last entry '+esc(fmtDateY(pd(b.d)))}</span><span class="sp"></span>${add}</div>
+    <details style="margin-top:8px"><summary class="small muted">Entries in the last 12 months (${pts.length})</summary><table style="margin-top:6px">${rows}</table></details></div>`;
+}
+function openFtp(){
+  const d=Object.keys(ftpLog.e).sort().pop(),l=d?ftpLog.e[d]:null;
+  $('#ftp_date').value=ymd(new Date());$('#ftp_w').value='';$('#ftp_w').placeholder=l?'last: '+Math.round(l):'e.g. 175';$('#ftp_msg').textContent='';$('#dlgFtp').showModal();
+}
+function ftpSave(){
+  const msg=$('#ftp_msg'),date=$('#ftp_date').value,v=$('#ftp_w').value.trim();msg.textContent='';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){msg.textContent='Choose a date.';return}
+  if(date>ymd(new Date())){msg.textContent="The date can't be in the future.";return}
+  const w=+v;if(!/^\d{2,3}$/.test(v)||w<50||w>600){msg.textContent='FTP should be a whole number of watts, such as 175.';return}
+  ftpLog.e[date]=w;store.set('tp_ftp',ftpLog);$('#dlgFtp').close();renderDash();
+}
+function ftpDel(d){delete ftpLog.e[d];store.set('tp_ftp',ftpLog);renderDash()}
 function csBlock(){
-  const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running critical speed, 42-day, previous 52 weeks'},bike={col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,id:'Cycling eFTP, 42-day, previous 52 weeks'};
+  const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running threshold pace, 42-day critical speed, rolling 12 months'};
   return `<div class="grid two">
-    ${progCard('🏃 Running critical speed · 42-day',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
-    ${progCard('🚴 Cycling eFTP · 42-day',histSeries('bike'),bike,(a,b)=>({good:b>=a,txt:(b>=a?'+':'')+Math.round(b-a)+' W'}))}
+    ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
+    ${ftpCard()}
   </div>`;
 }
 function progBlock(){
@@ -999,7 +1052,7 @@ async function cloudPush(force){
   if(!force&&localEmpty()){cloudStatus('☁ nothing to save yet');return}
   try{
     let up=localUpdated();if(!up||force){up=Date.now();try{localStorage.setItem('tp_updated',String(up))}catch(e){}}
-    const d={updated:up,state:JSON.stringify({goals,wlb:wLb})};
+    const d={updated:up,state:JSON.stringify({goals,wlb:wLb,ftp:ftpLog})};
     if(fbOpts.creds&&cfg.id&&cfg.key)d.cfg={id:cfg.id,key:cfg.key};
     await fb.fs.setDoc(fbDoc(),d);setSynced(up);
     diag={cloud:counts({goals})+' (just saved)',result:'saved to cloud'};
@@ -1008,7 +1061,7 @@ async function cloudPush(force){
 }
 function applyRemote(b){
   cloudApplying=true;
-  goals=b.goals||[];if(b.wlb)wLb=b.wlb;
+  goals=b.goals||[];if(b.wlb)wLb=b.wlb;if(b.ftp&&b.ftp.e){ftpLog=b.ftp;store.set('tp_ftp',ftpLog)}
   store.set('tp_goals',goals);store.set('tp_wlb',wLb);
   try{localStorage.setItem('tp_updated',String(b.updated||Date.now()))}catch(e){}
   cloudApplying=false;renderAll();
