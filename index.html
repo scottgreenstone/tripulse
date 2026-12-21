@@ -113,14 +113,11 @@ details.card>summary{cursor:pointer;font-weight:700}
 </header>
 <nav>
   <button data-t="dash" class="on">Dashboard</button>
-  <button data-t="plan">Plan</button>
   <button data-t="fueling">Fueling</button>
   <button data-t="goals">Goals</button>
 </nav>
 <main>
   <section class="tab on" id="dash"></section>
-
-  <section class="tab" id="plan"></section>
 
   <section class="tab" id="fueling"></section>
 
@@ -942,94 +939,7 @@ function hoursCards(){
   if(!yrBusy[y]&&!yrErr[y]&&!yrFresh(y))setTimeout(()=>loadYear(y),0);
   const d=yrs[y];
   if(!d)return `<div class="card" style="grid-column:1/-1"><h2>Weekly hours by sport · ${y}</h2>${yrErr[y]?`<p class="small" style="color:var(--bad)">Couldn’t load your ${y} activities: ${esc(yrErr[y])}</p><button class="btn alt sm" onclick="setHrsView('${y}')">Try again</button>`:`<p class="small muted">Loading your ${y} activities from intervals.icu…</p>`}</div>`;
-  if(!yrSecs(y))return `<div class="card" style="grid-column:1/-1"><h2>Weekly hours by sport · ${y}</h2><p class="small muted">No activities found for ${y}.</p></div>`;
-  const all=[...SPORTS,'other'],tot={};all.forEach(sp=>{tot[sp]={s:0,m:0,l:0,n:0};d.weeks.forEach(w=>{['s','m','l','n'].forEach(k=>tot[sp][k]+=w[sp][k])})});
-  return `<div class="card"><h2>Weekly hours by sport · ${y}</h2>${ytdChart(y)}</div>
-    <div class="card"><h2>${y} breakdown</h2><table><tr><th>Sport</th><th>Sessions</th><th>Hours</th><th>Distance</th><th>Load</th></tr>
-      ${all.map(sp=>`<tr><td><span class="dot" style="background:${COL[sp]}"></span>${sp[0].toUpperCase()+sp.slice(1)}</td><td>${tot[sp].n}</td><td>${hrs(tot[sp].s)}</td><td>${(tot[sp].m/MI).toFixed(1)} mi</td><td>${Math.round(tot[sp].l)}</td></tr>`).join('')}</table>
-      <p class="small muted" style="margin-bottom:0">${hrs(yrSecs(y))}h total · average ${yrAvg(y).toFixed(1)}h per week${yrBusy[y]?' · refreshing…':` · updated ${esc(new Date(d.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))} · <a href="#" onclick="loadYear(${y},true);return false">Refresh</a>`}</p></div>`;
-}
-
-/* ---------- goals ---------- */
-const DIST={
- sprint:{n:'Sprint tri',type:'tri',cap:8,taper:1,rec:1},olympic:{n:'Olympic tri',type:'tri',cap:10,taper:1,rec:1},'70.3':{n:'70.3',type:'tri',cap:14,taper:2,rec:1},ironman:{n:'Ironman',type:'tri',cap:18,taper:3,rec:2},
- '5k':{n:'5k run',type:'run',cap:6,taper:1,rec:1},'10k':{n:'10k run',type:'run',cap:7,taper:1,rec:1},half:{n:'Half marathon',type:'run',cap:9,taper:2,rec:1},marathon:{n:'Marathon',type:'run',cap:11,taper:2,rec:2},'50k':{n:'50k ultra',type:'run',cap:12,taper:2,rec:2},'100k':{n:'100k ultra',type:'run',cap:14,taper:3,rec:3}};
-const METRIC={ctl:'Fitness (CTL)',hours:'Weekly hours',load:'Weekly load',swimmi:'Weekly swim miles',bikemi:'Weekly bike miles',runmi:'Weekly run miles',bikewatts:'Avg bike power (W)',runpace:'Avg run pace (min/mile)'};
-const fmtPace=v=>{const m=Math.floor(v),sec=Math.round((v-m)*60);return sec===60?(m+1)+':00':m+':'+pad(sec)};
-const fmtM=(m,v)=>m==='runpace'?fmtPace(v):m==='bikewatts'?Math.round(v)+' W':(+v).toFixed(1);
-const fmtD=s=>pd(s).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
-const parseTarget=(m,t)=>{t=String(t).trim();if(m==='runpace'&&t.includes(':')){const [a,b]=t.split(':').map(Number);return a+(b||0)/60}return parseFloat(t)};
-function curMetric(m){if(!ST)return null;
-  if(m==='ctl')return ST.ctl;if(m==='hours')return ST.avgH;if(m==='load')return ST.avgL;
-  if(m==='bikewatts')return ST.avgWatts;
-  if(m==='runpace')return ST.tot.run.m>0?(ST.tot.run.s/60)/(ST.tot.run.m/1609.344):null;
-  const sp=m.slice(0,-2);return ST.tot[sp].m/1609.344/4}
-function toggleGoalForm(){const r=$('#g_type').value==='race';$$('.gr').forEach(e=>e.classList.toggle('hide',!r));$$('.gf').forEach(e=>e.classList.toggle('hide',r));
-  $('#l_start').textContent=r?'Race date':'Start date';$('#l_end').textContent='End date / deadline'}
-$('#g_type').onchange=toggleGoalForm;
-$('#g_metric').onchange=()=>{$('#g_target').placeholder={bikewatts:'e.g. 220',runpace:'e.g. 8:30 (min/mile)'}[$('#g_metric').value]||'e.g. 65'};
-let editGoalId=null;
-function resetGoalForm(){
-  editGoalId=null;$('#g_type').disabled=false;$('#g_title').textContent='Add a goal';$('#addGoal').textContent='Add goal';$('#cancelGoal').classList.add('hide');
-  $('#g_name').value='';$('#g_target').value='';$('#g_err').textContent='';
-}
-function editGoal(id){
-  const g=goals.find(x=>x.id===id);if(!g)return;
-  editGoalId=id;$('#g_type').value=g.type;toggleGoalForm();$('#g_type').disabled=true;
-  $('#g_name').value=g.name;$('#g_start').value=g.start;$('#g_end').value=g.type==='race'?'':g.end;
-  if(g.type==='race'){$('#g_dist').value=g.dist;$('#g_prio').value=g.prio}
-  else{$('#g_metric').value=g.metric;$('#g_metric').onchange();$('#g_target').value=g.metric==='runpace'?fmtPace(g.target):g.target}
-  $('#g_title').textContent='Edit goal';$('#addGoal').textContent='Save changes';$('#cancelGoal').classList.remove('hide');$('#g_err').textContent='';
-  $('#g_title').scrollIntoView({behavior:'smooth',block:'center'});
-}
-$('#cancelGoal').onclick=resetGoalForm;
-$('#addGoal').onclick=()=>{
-  const type=$('#g_type').value,name=$('#g_name').value.trim(),start=$('#g_start').value;let end=$('#g_end').value;const err=$('#g_err');
-  if(type==='race'){
-    const o=editGoalId&&goals.find(x=>x.id===editGoalId),dur=o&&o.type==='race'&&o.end?Math.round((pd(o.end)-pd(o.start))/864e5):0;
-    end=start?ymd(addDays(pd(start),dur)):'';
-  }
-  if(!name||!start||!end){err.textContent='Name and dates are required.';return}
-  if(type==='fitness'?pd(end)<=pd(start):pd(end)<pd(start)){err.textContent='End date must be after the start date.';return}
-  const old=editGoalId?goals.find(x=>x.id===editGoalId):null,g=old||{id:Date.now(),type,name,start,end};
-  if(type==='race'){
-    const nd=$('#g_dist').value;if(old&&old.dist!==nd)delete g.course;
-    Object.assign(g,{name,start,end,dist:nd,prio:$('#g_prio').value});
-  }else{
-    const metric=$('#g_metric').value,target=parseTarget(metric,$('#g_target').value);
-    if(!target){err.textContent='Enter a target value.';return}
-    const changed=!old||old.metric!==metric;
-    Object.assign(g,{name,start,end,metric,target});
-    if(metric==='runpace')g.paceUnit='mi';else delete g.paceUnit;
-    if(changed||g.baseline==null)g.baseline=curMetric(metric);
-  }
-  if(!old)goals.push(g);
-  store.set('tp_goals',goals);resetGoalForm();renderGoals();renderDash();
-};
-let doneCollapsed=!!store.get('tp_donecollapsed',0);
-function toggleDone(){doneCollapsed=!doneCollapsed;store.set('tp_donecollapsed',doneCollapsed?1:0);renderGoals()}
-function renderGoals(){
-  const el=$('#goalList');$('#g_searchwrap').classList.toggle('hide',!goals.length);if(!goals.length){el.innerHTML='<div class="card muted">No goals yet. Add a race or fitness goal above.</div>';return}
-  const card=g=>{
-    const now=Date.now(),s=pd(g.start).getTime(),e=addDays(pd(g.end),1).getTime(),resBtn=g.type==='race'&&s<=now?`<button class="btn alt sm" onclick="openResult(${g.id})">${g.result?'Edit result':'Enter result'}</button> `:'';
-    let body;
-    if(g.type==='race'){const d=Math.ceil((s-now)/864e5);body=`<div class="small muted">${esc(fmtD(g.start))}${g.end!==g.start?' → '+esc(fmtD(g.end)):''}</div><div class="small">${d>=0?`<b>${d}</b> days to go`:'Completed'}</div>${resultHtml(g)}${raceReadyHtml(g)}`}
-    else{const cur=curMetric(g.metric),pct=cur!=null?Math.min(100,g.metric==='runpace'?g.target/cur*100:cur/g.target*100):0,tp=Math.min(100,Math.max(0,(now-s)/(e-s)*100));
-      body=`<div class="small muted">${esc(fmtD(g.start))} → ${esc(fmtD(g.end))}</div><div class="small">${METRIC[g.metric]}: <b>${cur!=null?fmtM(g.metric,cur):'—'}</b> / ${fmtM(g.metric,g.target)} (${pct.toFixed(0)}%) · time elapsed ${tp.toFixed(0)}% ${cur!=null&&pct>=tp-5?'<span style="color:var(--ok)">✔ on track</span>':'<span style="color:var(--bad)">behind pace</span>'}</div><div class="bar"><div style="width:${pct}%"></div></div>`}
-    return `<div class="goal"><h3>${g.type==='race'?'<span class="tag r">RACE '+g.prio+'</span>'+(DIST[g.dist]?DIST[g.dist].n:esc(g.dist)):'<span class="tag">FITNESS</span>'} ${esc(g.name)}<span class="sp"></span>${resBtn}<button class="btn alt sm" onclick="openCourse(${g.id})">🏔 Course</button> <button class="btn alt sm" onclick="editGoal(${g.id})">Edit</button> <button class="btn alt sm" onclick="delGoal(${g.id})">Delete</button></h3>${body}</div>`};
-  const isDone=g=>g.type==='race'?Math.ceil((pd(g.start).getTime()-Date.now())/864e5)<0:Date.now()>=addDays(pd(g.end),1).getTime();
-  const hay=g=>{const dt=pd(g.start),lbl=g.type==='race'?[DIST[g.dist]?DIST[g.dist].n:g.dist,g.dist,isTri(g.dist)?'triathlon':'run running','race','priority '+g.prio,g.prio+' race',isDone(g)?'completed past done':'upcoming']:['fitness','goal',METRIC[g.metric]||'',g.metric||'',isDone(g)?'completed past done':'active in progress'];
-    return [g.name,...lbl,g.start,fmtD(g.start),dt.toLocaleDateString(undefined,{month:'long',year:'numeric'}),dt.toLocaleDateString(undefined,{weekday:'long'})].join(' ').toLowerCase().replace(/[^a-z0-9.]+/g,' ')};
-  const raw=($('#g_search').value||'').trim(),terms=raw.toLowerCase().split(/\s+/).map(t=>t.replace(/[^a-z0-9.]/g,'')).filter(Boolean);
-  const list=terms.length?goals.filter(g=>{const h=' '+hay(g);return terms.every(t=>h.includes(' '+t))}):[...goals];
-  if(!list.length){el.innerHTML=`<div class="card muted">No goals match “${esc(raw)}”.</div>`;return}
-  const act=list.filter(g=>!isDone(g)).sort((a,b)=>a.start<b.start?-1:1),fin=list.filter(isDone).sort((a,b)=>a.end<b.end?1:-1);
-  el.innerHTML=(terms.length?`<div class="small muted" style="margin-bottom:8px">Showing ${list.length} of ${goals.length}</div>`:'')+act.map(card).join('')+(fin.length?(terms.length
-    ?`<div class="small muted" style="font-weight:700;letter-spacing:.04em;margin:18px 0 8px">COMPLETED GOALS · ${fin.length}</div>`+fin.map(card).join('')
-    :`<div class="small muted" style="margin:18px 0 8px"><button class="dtog" aria-expanded="${!doneCollapsed}" onclick="toggleDone()"><span aria-hidden="true">${doneCollapsed?'▸':'▾'}</span>COMPLETED GOALS · ${fin.length}</button></div>`+(doneCollapsed?'':fin.map(card).join(''))):'');
-}
-function delGoal(id){if(editGoalId===id)resetGoalForm();goals=goals.filter(g=>g.id!==id);store.set('tp_goals',goals);renderGoals()}
-
+/* ---------- ui wiring & navigation ---------- */
 function showTab(id){$$('nav button').forEach(x=>x.classList.toggle('on',x.dataset.t===id));$$('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
 function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove('on'),2600)}
 function copyText(txt,msg){
@@ -1038,149 +948,210 @@ function copyText(txt,msg){
   document.body.removeChild(ta);
 }
 
-/* ---------- Item 3: 80/20 Training Plan & Workout Builder ---------- */
-let planCfg=store.get('tp_plan',{phase:'Build',targetH:10.5});
-function setPlanCfg(k,v){planCfg[k]=k==='targetH'?Math.max(4,Math.min(18,parseFloat(v)||10)):v;store.set('tp_plan',planCfg);renderPlan()}
-function buildWeek(phase,targetH){
-  const mult={Base:.9,Build:1,Peak:1.15,Taper:.65,Recover:.72}[phase]||1;
-  const h=+(targetH*mult).toFixed(1);
-  const satBike=Math.min(210,Math.max(75,Math.round(h*17/5)*5)); // cap 3h30m (210 min)
-  const sunRun=Math.min(150,Math.max(40,Math.round(h*11/5)*5));  // cap 2h30m (150 min)
-  const wkMin=Math.min(75,Math.round(h*6.5/5)*5);               // 75-min weekday cap
-  const swimT=Math.min(60,Math.max(40,Math.round(h*4.5/5)*5));
-  const easyBike=Math.min(75,Math.max(45,Math.round(wkMin*0.95/5)*5));
-  const qRun=Math.min(75,Math.max(35,Math.round(wkMin*0.85/5)*5));
-  const strMin=phase==='Taper'?20:25;
-  const hard=phase==='Peak'||phase==='Build';
-  const days=[
-    {d:'Monday',items:[
-      {sp:'other',t:'Rest Day',min:0,easy:true,summary:'Full recovery – mobility & sleep focus',blocks:[['Focus','Off legs completely. Light hip/shoulder mobility if desired.']],syntax:''}
-    ]},
-    {d:'Tuesday',items:[
-      {sp:'swim',t:'25-yd Pool Swim (Tech + Aerobic)',min:swimT,easy:true,summary:'Pull buoy, paddles & fins drills',blocks:[['Warm-up','300 yd easy swim + 4×50 yd drill/swim (catch-up, fingertip drag)'],['Main set',`${Math.round(swimT*22/100)*100} yd steady Z2 w/ pull buoy & paddles (short 15s rest per 100)`],['Cool-down','200 yd easy backstroke/free w/ fins']],syntax:`Swim ${swimT}m\n- 300yd easy Z1-Z2\n- 4x50yd drill/swim\n- ${Math.round(swimT*22/100)*100}yd Z2 pull buoy + paddles\n- 200yd easy cool-down w/ fins`},
-      {sp:'strength',t:'Core & Stability',min:strMin,easy:true,summary:'No floor planks – standing/band focus',blocks:[['Warm-up','5m dynamic hips & thoracic rotations'],['Main set','3× rounds: Pallof press 12/side, single-leg RDL 10/side, bird-dogs 10/side, dead bugs 12/side'],['Cool-down','3m diaphragmatic breathing']],syntax:`Strength ${strMin}m\n- 3x Pallof press, single-leg RDL, bird-dogs, dead bugs (no floor planks)`}
-    ]},
-    {d:'Wednesday',items:[
-      {sp:'bike',t:hard?'Bike Threshold / Sweet Spot':'Bike Aerobic Base',min:easyBike,easy:!hard,summary:hard?'Sweet spot intervals @ 88–92% FTP':'Steady Z2 cadence 85–95 rpm',blocks:[['Warm-up','15m easy Z1–Z2 ramp'],['Main set',hard?`3×${Math.max(8,Math.round((easyBike-30)/3))}m @ 88–92% FTP (3m Z1 recovery)`:`${easyBike-25}m steady Z2 aerobic @ 65–72% FTP`],['Cool-down','10m easy spin Z1']],syntax:hard?`Warmup\n- 15m 55-70%\n\nMain Set 3x\n- ${Math.max(8,Math.round((easyBike-30)/3))}m 88-92%\n- 3m 50%\n\nCooldown\n- 10m 50%`:`Warmup\n- 10m 55%\n\nMain Set\n- ${easyBike-25}m 65-72%\n\nCooldown\n- 10m 50%`}
-    ]},
-    {d:'Thursday',items:[
-      {sp:'run',t:hard?'Run Cruise Intervals':'Easy Aerobic Run',min:qRun,easy:!hard,summary:hard?'Threshold reps @ CSS-derived pace':'Conversational Z2 run',blocks:[['Warm-up','12m easy Z2 + 4×20s strides'],['Main set',hard?`4×6m @ threshold pace (2m easy jog)`:`${Math.max(20,qRun-20)}m easy Z2`],['Cool-down','8m easy jog Z1']],syntax:hard?`Warmup\n- 12m Z2\n\nMain Set 4x\n- 6m 98-102% Pace\n- 2m Z1\n\nCooldown\n- 8m Z1`:`Run ${qRun}m Z2 easy aerobic`},
-      {sp:'strength',t:'Runner Prehab & Core',min:20,easy:true,summary:'Standing/band core (no floor planks)',blocks:[['Main set','3× rounds: band walks 15/side, calf raises 15, split squats 10/side, standing woodchoppers 12/side']],syntax:'Strength 20m\n- Band walks, calf raises, split squats, woodchoppers'}
-    ]},
-    {d:'Friday',items:[
-      {sp:'swim',t:'25-yd Pool Swim (CSS Pace)',min:Math.max(35,swimT-5),easy:false,summary:'CSS threshold reps w/ paddles & fins',blocks:[['Warm-up','300 yd easy + 4×50 yd kick w/ fins'],['Main set',`${phase==='Taper'?'4':'6'}×100 yd @ CSS pace (20s rest) + 400 yd easy pull`],['Cool-down','150 yd easy choice']],syntax:`Swim ${Math.max(35,swimT-5)}m\n- 300yd easy\n- 4x50yd fins kick\n- ${phase==='Taper'?'4':'6'}x100yd @ CSS 20s rest\n- 400yd pull\n- 150yd easy`}
-    ]},
-    {d:'Saturday',items:[
-      {sp:'bike',t:'Long Endurance Ride',min:satBike,easy:true,summary:`Fuel ${Math.round(satBike/60*80)} g carbs total · Z2 aerobic`,blocks:[['Warm-up','20m easy Z1–Z2 build'],['Main set',`${satBike-35}m steady Z2 (aero position practice every 20m, sip every 15m)`],['Cool-down','15m easy spin Z1']],syntax:`Ride ${satBike}m\n- 20m 55-65%\n- ${satBike-35}m 65-73%\n- 15m 50%`}
-    ]},
-    {d:'Sunday',items:[
-      {sp:'run',t:'Long Endurance Run',min:sunRun,easy:true,summary:'Easy Z2 endurance – practice race fueling',blocks:[['Warm-up','10m easy Z1–Z2'],['Main set',`${sunRun-20}m steady Z2 (take gel/water every 30–35m)`],['Cool-down','10m easy jog/walk']],syntax:`Run ${sunRun}m\n- 10m Z1-Z2\n- ${sunRun-20}m Z2\n- 10m Z1`}
-    ]}
-  ];
-  return days;
-}
-async function pushWorkoutToIntervals(idxDay,idxItem){
-  const days=buildWeek(planCfg.phase,planCfg.targetH),w=days[idxDay].items[idxItem];
-  if(!data||data.demo||!cfg.id||!cfg.key){
-    toast('Demo mode: connect intervals.icu to push "' + w.t + '"');
-    return;
+/* ---------- Fueling & Weather (Homemade Carbs + Top Tube/BTA/BTS + 150ml Run Flask) ---------- */
+const FUEL_DEF={
+  raceId:'manual',
+  manualDist:'70.3',
+  location:'State College, PA',
+  breakfast:'2 packets maple oatmeal + 8 oz coffee',
+  ttSize:500,          // Top Tube bottle: 500 ml or 250 ml (concentrated carbs)
+  btaCount:2,          // Between the Arms capacity
+  btsCount:2,          // Behind the Saddle capacity
+  bottleMl:750,        // ml per BTA/BTS bottle
+  bikeCarbsHr:90,      // g/hr homemade carbs
+  bikeSodiumHr:700,    // mg/hr sodium
+  bikeFluidHr:750,     // ml/hr fluid
+  runCarbsHr:60,       // g/hr homemade carbs
+  runSodiumHr:500,     // mg/hr sodium
+  aidInterval:20,      // min between water chases at aid stations
+  wxManual:false,
+  wxTempF:68,
+  wxHum:55,
+  wxWindMph:8
+};
+const KNOWN_LOCS={
+  'pennsylvania':'State College, PA',
+  'tremblant':'Mont-Tremblant, QC',
+  'peasantman':'Penn Yan, NY',
+  'new york':'Jones Beach, NY',
+  'pocono':'Stroudsburg, PA'
+};
+let fuel=Object.assign({},FUEL_DEF,store.get('tp_fuel',{}));
+let wxState={loading:false,err:'',data:null,key:''}; // data: {tempF, hum, windMph, label, desc, locName, isForecast}
+
+function setFuel(k,v){
+  if(k==='wxManual'){fuel[k]=!!v;}
+  else if(['raceId','manualDist','breakfast','location'].includes(k)){fuel[k]=v;}
+  else{fuel[k]=parseFloat(v)||0;}
+  if(k==='raceId'&&v!=='manual'){
+    const g=goals.find(x=>String(x.id)===String(v));
+    if(g){
+      const nm=(g.name||'').toLowerCase();
+      for(const key of Object.keys(KNOWN_LOCS)){if(nm.includes(key)){fuel.location=KNOWN_LOCS[key];break;}}
+    }
+    wxState.key='';
   }
-  const mon=monday(new Date()),dt=ymd(addDays(mon,idxDay))+'T07:00:00';
-  const cat=w.sp==='swim'?'Swim':w.sp==='bike'?'Ride':w.sp==='run'?'Run':'WeightTraining';
-  try{
-    await api(`/athlete/${cfg.id}/events`,{method:'POST',body:JSON.stringify({category:'WORKOUT',start_date_local:dt,name:w.t,type:cat,description:w.syntax||w.summary,moving_time:w.min*60})});
-    toast(`Pushed "${w.t}" to intervals.icu!`);
-  }catch(e){toast('Push failed: '+e.message)}
-}
-function renderPlan(){
-  const el=$('#plan');if(!el)return;
-  const days=buildWeek(planCfg.phase,planCfg.targetH);
-  let totMin=0,easyMin=0,bySp={swim:0,bike:0,run:0,strength:0,other:0};
-  days.forEach(d=>d.items.forEach(w=>{totMin+=w.min;if(w.easy)easyMin+=w.min;bySp[w.sp]=(bySp[w.sp]||0)+w.min}));
-  const totH=(totMin/60).toFixed(1),easyPct=totMin?Math.round(easyMin/totMin*100):100;
-  el.innerHTML=`<div class="card">
-    <h2>📅 80/20 Weekly Training Plan &amp; Workout Builder</h2>
-    <div class="form">
-      <div><label>Training phase</label><select onchange="setPlanCfg('phase',this.value)">
-        ${['Base','Build','Peak','Taper','Recover'].map(p=>`<option ${planCfg.phase===p?'selected':''}>${p}</option>`).join('')}
-      </select></div>
-      <div><label>Target weekly hours (baseline)</label><input type="number" min="4" max="18" step="0.5" value="${planCfg.targetH}" onchange="setPlanCfg('targetH',this.value)"></div>
-    </div>
-    <div class="tot" style="margin-top:14px">
-      <span><b>${totH}h</b> planned</span>
-      <span><span class="dot" style="background:var(--swim)"></span>Swim ${(bySp.swim/60).toFixed(1)}h</span>
-      <span><span class="dot" style="background:var(--bike)"></span>Bike ${(bySp.bike/60).toFixed(1)}h</span>
-      <span><span class="dot" style="background:var(--run)"></span>Run ${(bySp.run/60).toFixed(1)}h</span>
-      <span><span class="dot" style="background:var(--oth)"></span>Strength ${(bySp.strength/60).toFixed(1)}h</span>
-    </div>
-    <div class="small muted">80/20 Intensity Split: <b style="color:var(--ok)">${easyPct}% easy (Z1–Z2)</b> · <b>${100-easyPct}% moderate/hard</b></div>
-    <div class="bar"><div style="width:${easyPct}%;background:var(--ok)"></div></div>
-    <p class="small muted" style="margin:8px 0 0">Guardrails active: Monday rest day · Tue/Fri 25-yd pool swims · 75-min weekday cap · Sat bike cap 3h30m · Sun run cap 2h30m · Core/strength without floor planks.</p>
-  </div>
-  <div class="week">
-    <header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap">
-      <div><b>Current Week</b> <span class="ph ${planCfg.phase}">${planCfg.phase}</span></div>
-      <span class="small muted">Click any workout to view blocks, copy syntax, or push to intervals.icu</span>
-    </header>
-    <div class="days">
-      ${days.map((day,di)=>`<div class="day"><h4>${day.d.slice(0,3)}</h4>${day.items.map((w,wi)=>`
-        <div class="chip ${w.sp}">
-          <details>
-            <summary>${ICON[w.sp]||'•'} <b>${esc(w.t)}</b>${w.min?` <span class="muted">(${w.min}m)</span>`:''}</summary>
-            <p>${esc(w.summary)}</p>
-            ${w.blocks.map(b=>`<div class="blk"><b>${esc(b[0])}</b><div>${esc(b[1])}</div></div>`).join('')}
-            ${w.syntax?`<pre>${esc(w.syntax)}</pre>
-            <div class="row" style="margin-top:6px;gap:6px">
-              <button class="btn alt sm" onclick='copyText(${JSON.stringify(w.syntax)},"Workout syntax copied!")'>Copy syntax</button>
-              <button class="btn sm" onclick="pushWorkoutToIntervals(${di},${wi})">Push</button>
-            </div>`:''}
-          </details>
-        </div>`).join('')}</div>`).join('')}
-    </div>
-  </div>`;
+  store.set('tp_fuel',fuel);
+  renderFueling();
 }
 
-/* ---------- Item 2: Nutrition & Fueling Calculator ---------- */
-const FUEL_DEF={raceId:'manual',manualDist:'70.3',breakfast:'2 packets maple oatmeal + 8 oz coffee',bikeCarbsHr:80,bikeBottles:2,bikeBottleOz:24,mixCarbs:25,gelCarbs:25,runCarbsHr:60,flaskCarbs:50,aidInterval:25};
-let fuel=Object.assign({},FUEL_DEF,store.get('tp_fuel',{}));
-function setFuel(k,v){fuel[k]=['raceId','manualDist','breakfast'].includes(k)?v:(parseFloat(v)||0);store.set('tp_fuel',fuel);renderFueling()}
-function fuelDurations(){
+function activeRaceGoal(){
+  return fuel.raceId!=='manual'?goals.find(x=>String(x.id)===String(fuel.raceId)):null;
+}
+
+function activeWeather(){
+  if(fuel.wxManual){
+    return{tempF:+fuel.wxTempF||68,hum:+fuel.wxHum||50,windMph:+fuel.wxWindMph||0,label:'Manual override',desc:'User-entered conditions',isForecast:false,manual:true};
+  }
+  if(wxState.data)return wxState.data;
+  return null;
+}
+
+async function fetchRaceWeather(){
+  const loc=(fuel.location||'').trim();
+  if(!loc){wxState.err='Enter a city/state or zip code first.';renderFueling();return;}
+  wxState.loading=true;wxState.err='';renderFueling();
+  try{
+    const gr=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc)}&count=1&language=en&format=json`);
+    if(!gr.ok)throw new Error('Geocoding failed (HTTP '+gr.status+')');
+    const gj=await gr.json();
+    if(!gj.results||!gj.results.length)throw new Error('Location not found – try "City, State"');
+    const p=gj.results[0];
+    const locName=[p.name,p.admin1].filter(Boolean).join(', ');
+    const g=activeRaceGoal();
+    const now=new Date(),mid=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const daysOut=g?Math.round((pd(g.start)-mid)/864e5):99;
+    const useForecast=g&&daysOut>=0&&daysOut<=7;
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,relative_humidity_2m_mean,wind_speed_10m_max&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=8`;
+    const wr=await fetch(url);
+    if(!wr.ok)throw new Error('Weather API failed (HTTP '+wr.status+')');
+    const wj=await wr.json();
+    let tempF,hum,windMph,label,isForecast=false;
+    if(useForecast&&wj.daily&&wj.daily.time){
+      const idx=wj.daily.time.indexOf(g.start);
+      if(idx>=0){
+        tempF=Math.round(wj.daily.temperature_2m_max[idx]);
+        hum=Math.round((wj.daily.relative_humidity_2m_mean&&wj.daily.relative_humidity_2m_mean[idx])||55);
+        windMph=Math.round(wj.daily.wind_speed_10m_max[idx]||0);
+        label=`Race-day forecast (${fmtD(g.start)})`;
+        isForecast=true;
+      }
+    }
+    if(tempF===undefined){
+      const c=wj.current||{};
+      tempF=Math.round(c.temperature_2m??65);
+      hum=Math.round(c.relative_humidity_2m??55);
+      windMph=Math.round(c.wind_speed_10m??5);
+      label=g?`Current weather (race > 7 days out)`:'Current weather';
+    }
+    wxState.data={tempF,hum,windMph,label,locName,isForecast,manual:false};
+    wxState.key=loc+'|'+(g?g.start:'');
+    toast('Weather updated for '+locName);
+  }catch(e){
+    wxState.err=(e.message==='Failed to fetch'?'Network/CORS blocked – use Manual Override below':e.message);
+  }
+  wxState.loading=false;
+  renderFueling();
+}
+
+function wxAdjustments(wx){
+  const t=wx?wx.tempF:68, h=wx?wx.hum:55, w=wx?wx.windMph:5;
+  let zone='Moderate (60–75°F)',fluidRec=750,sodiumRec=650,runSodRec=500;
+  let btaPlan='1× Water + 1× Electrolyte',btsPlan='1× Water + 1× Electrolyte';
+  let heatSlowPct=0,bikeWindPct=0;
+  if(t<60){
+    zone='Cool (< 60°F)';
+    fluidRec=500;sodiumRec=425;runSodRec=350;
+    btaPlan='2× Plain Water (minimal sodium needed)';
+    btsPlan='1× Water + 1× Light Electrolyte (backup)';
+  }else if(t<=75){
+    zone='Moderate (60–75°F)';
+    fluidRec=750;sodiumRec=650;runSodRec=500;
+    btaPlan='1× Water + 1× Electrolyte';
+    btsPlan='1× Water + 1× Electrolyte';
+  }else{
+    zone='Hot (> 75°F)';
+    fluidRec=950;sodiumRec=900;runSodRec=700;
+    btaPlan='2× Electrolyte (sip every 10–12m)';
+    btsPlan='1× Electrolyte + 1× Water (dousing / chase)';
+  }
+  if(t>70){
+    heatSlowPct=Math.min(0.12,((t-70)*0.004)+(h>60?(h-60)*0.0006:0));
+  }
+  if(w>10){
+    bikeWindPct=Math.min(0.06,(w-10)*0.003);
+  }
+  return{zone,fluidRec,sodiumRec,runSodRec,btaPlan,btsPlan,heatSlowPct,bikeWindPct};
+}
+
+function fuelDurations(adj){
   const distMap={sprint:'sprint',olympic:'olympic','70.3':'70.3','140.6':'ironman',marathon:'marathon'};
-  const g=fuel.raceId!=='manual'?goals.find(x=>String(x.id)===String(fuel.raceId)):null;
+  const g=activeRaceGoal();
   const distKey=g?g.dist:(distMap[fuel.manualDist]||'70.3');
   const tri=['sprint','olympic','70.3','ironman'].includes(distKey);
   const T=ST&&ST.thr||{css:105,ftp:235,rp:5.2},mass=wLb*0.45359+9;
-  let bikeMin=0,runMin=0,label=g?g.name:fuel.manualDist;
+  let bikeBaseMin=0,runBaseMin=0,label=g?g.name:fuel.manualDist;
   if(tri){
     const d=TRI[{sprint:0,olympic:1,'70.3':2,ironman:3}[distKey]];
     const kmh=bikeKmh(T.ftp*d.pf,mass);
-    bikeMin=Math.round((d.bk/kmh)*60);
-    runMin=Math.round((runSecs(d.rn)*d.rf)/60);
+    bikeBaseMin=Math.round((d.bk/kmh)*60);
+    runBaseMin=Math.round((runSecs(d.rn)*d.rf)/60);
   }else{
     const km=(RUNS.find(x=>x[0]===({'5k':'5k','10k':'10k',half:'Half marathon',marathon:'Marathon','50k':'50k','100k':'100k'}[distKey]))||['Marathon',42.195])[1];
-    runMin=Math.round(runSecs(km)/60);
+    runBaseMin=Math.round(runSecs(km)/60);
   }
-  return{bikeMin,runMin,label,tri};
+  const bikeAdjMin=Math.round(bikeBaseMin*(1+(adj?adj.bikeWindPct:0)));
+  const runAdjMin=Math.round(runBaseMin*(1+(adj?adj.heatSlowPct:0)));
+  return{bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri};
 }
+
 function renderFueling(){
   const el=$('#fueling');if(!el)return;
   const mid=new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()).getTime();
   const up=goals.filter(g=>g.type==='race'&&pd(g.start).getTime()>=mid).sort((a,b)=>a.start<b.start?-1:1);
-  const {bikeMin,runMin,label,tri}=fuelDurations();
-  const bikeH=bikeMin/60,runH=runMin/60;
-  const bikeTotalG=Math.round(bikeH*fuel.bikeCarbsHr);
-  const scoopsPerBottle=fuel.bikeBottles>0&&fuel.mixCarbs>0?Math.max(1,Math.floor((bikeTotalG*0.65)/(fuel.bikeBottles*fuel.mixCarbs))):0;
-  const mixTotalG=scoopsPerBottle*fuel.bikeBottles*fuel.mixCarbs;
-  const bikeGels=fuel.gelCarbs>0?Math.max(0,Math.ceil((bikeTotalG-mixTotalG)/fuel.gelCarbs)):0;
-  const runTotalG=Math.round(runH*fuel.runCarbsHr);
-  const flasks=fuel.flaskCarbs>0?Math.max(1,Math.ceil(runTotalG/fuel.flaskCarbs)):0;
-  const sipMin=runMin>0&&flasks>0?Math.max(10,Math.round(runMin/(flasks*4))):20;
+  const wx=activeWeather();
+  const adj=wxAdjustments(wx);
+  const {bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri}=fuelDurations(adj);
+
+  const bikeH=bikeAdjMin/60,runH=runAdjMin/60;
+  const bikeFluidHr=wx?adj.fluidRec:(fuel.bikeFluidHr||750);
+  const bikeSodiumHr=wx?adj.sodiumRec:(fuel.bikeSodiumHr||650);
+  const bikeCarbsTotal=Math.round(bikeH*fuel.bikeCarbsHr);
+  const bikeSodiumTotal=Math.round(bikeH*bikeSodiumHr);
+  const bikeWaterTotal=Math.round(bikeH*bikeFluidHr);
+
+  // Top Tube concentrated carb bottle (250ml or 500ml)
+  const ttVol=Number(fuel.ttSize)||500;
+  const ttWaterMl=Math.max(50,Math.round(ttVol-bikeCarbsTotal*0.65)); // accounts for dissolved sugar/malto volume
+
+  // BTA (2) + BTS (2) capacity
+  const capBottles=(Number(fuel.btaCount)||2)+(Number(fuel.btsCount)||2);
+  const capMl=capBottles*(Number(fuel.bottleMl)||750);
+  const needBottles=Math.ceil(bikeWaterTotal/(Number(fuel.bottleMl)||750));
+
+  // Run: single 150 ml concentrated soft flask
+  const runCarbsTotal=Math.round(runH*fuel.runCarbsHr);
+  const runSodiumHr=wx?adj.runSodRec:(fuel.runSodiumHr||500);
+  const runSodiumTotal=Math.round(runH*runSodiumHr);
+  const runFlaskWaterMl=Math.max(40,Math.round(150-runCarbsTotal*0.65));
+  const pullEvery=runAdjMin>0?Math.max(12,Math.round(runAdjMin/Math.max(1,Math.ceil(runCarbsTotal/25)))):20;
+
   const cheat=`TriPulse Race-Day Fueling – ${label}\n`+
+    (wx?`Weather (${wx.label}): ${wx.tempF}°F · ${wx.hum}% RH · ${wx.windMph} mph wind → ${adj.zone}\n`:'')+
     `Breakfast: ${fuel.breakfast}\n`+
-    (tri?`Bike (~${fmtT(bikeMin*60)}): ${fuel.bikeBottles}× ${fuel.bikeBottleOz}oz bottles (${scoopsPerBottle} scoops/btl = ${mixTotalG}g) + ${bikeGels} gels (${bikeGels*fuel.gelCarbs}g) → ${bikeTotalG}g total (~${fuel.bikeCarbsHr} g/hr)\n`:'')+
-    `Run (~${fmtT(runMin*60)}): ${flasks}× ${fuel.flaskCarbs}g soft-flask gel(s) (${flasks*fuel.flaskCarbs}g) · sip every ~${sipMin}m, water every ${fuel.aidInterval}m (~${fuel.runCarbsHr} g/hr)`;
+    (tri?`\nBIKE (~${fmtT(bikeAdjMin*60)}${bikeAdjMin!==bikeBaseMin?` vs ${fmtT(bikeBaseMin*60)} flat/calm`:''}):\n`+
+      `- Hourly: ${fuel.bikeCarbsHr}g carbs · ${bikeSodiumHr}mg sodium · ${bikeFluidHr}ml water\n`+
+      `- Full leg: ${bikeCarbsTotal}g carbs · ${bikeSodiumTotal}mg sodium · ${bikeWaterTotal}ml water\n`+
+      `- Top Tube (${ttVol}ml): Mix ${bikeCarbsTotal}g homemade carbs + ~${ttWaterMl}ml water (concentrated)\n`+
+      `- BTA (${fuel.btaCount}× ${fuel.bottleMl}ml): ${adj.btaPlan}\n`+
+      `- BTS (${fuel.btsCount}× ${fuel.bottleMl}ml): ${adj.btsPlan}\n`:'')+
+    `\nRUN (~${fmtT(runAdjMin*60)}${runAdjMin!==runBaseMin?` vs ${fmtT(runBaseMin*60)} cool baseline`:''}):\n`+
+    `- Hourly: ${fuel.runCarbsHr}g carbs · ${runSodiumHr}mg sodium\n`+
+    `- 150ml Soft Flask: Mix ${runCarbsTotal}g homemade carbs + ${runSodiumTotal}mg sodium + ~${runFlaskWaterMl}ml water\n`+
+    `- Dosing: Pull ~every ${pullEvery} min + plain water chase at aid stations (every ~${fuel.aidInterval}m)`;
+
   el.innerHTML=`<div class="card no-print">
-    <h2>⚡ Nutrition &amp; Fueling Calculator</h2>
+    <h2>⚡ Nutrition, Hydration &amp; Race Weather</h2>
     <div class="form">
       <div><label>Target race</label><select onchange="setFuel('raceId',this.value)">
         <option value="manual" ${fuel.raceId==='manual'?'selected':''}>Manual distance</option>
@@ -1189,40 +1160,67 @@ function renderFueling(){
       ${fuel.raceId==='manual'?`<div><label>Manual distance</label><select onchange="setFuel('manualDist',this.value)">
         ${['Sprint','Olympic','70.3','140.6','Marathon'].map(d=>`<option value="${d.toLowerCase()}" ${fuel.manualDist===d.toLowerCase()?'selected':''}>${d}</option>`).join('')}
       </select></div>`:''}
+      <div><label>Race location (city, state or zip)</label><input value="${esc(fuel.location)}" placeholder="e.g. State College, PA" onchange="setFuel('location',this.value)"></div>
+      <div style="display:flex;align-items:flex-end"><button class="btn" onclick="fetchRaceWeather()" ${wxState.loading?'disabled':''}>${wxState.loading?'Fetching…':'Fetch weather'}</button></div>
       <div style="grid-column:1/-1"><label>Pre-race breakfast reminder</label><input value="${esc(fuel.breakfast)}" onchange="setFuel('breakfast',this.value)"></div>
     </div>
+    ${wxState.err?`<p class="small" style="color:var(--bad);margin:8px 0 0">${esc(wxState.err)}</p>`:''}
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <label style="display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--tx);cursor:pointer;margin:0"><input type="checkbox" style="width:auto" ${fuel.wxManual?'checked':''} onchange="setFuel('wxManual',this.checked)"> Manual weather override</label>
+      ${wx?`<span class="tag" style="background:${wx.tempF>75?'#fb718522':wx.tempF<60?'#38bdf822':'#34d39922'};color:${wx.tempF>75?'var(--bad)':wx.tempF<60?'var(--swim)':'var(--ok)'}">☀ ${wx.tempF}°F · ${wx.hum}% RH · ${wx.windMph} mph · ${esc(wx.label)}</span>`:`<span class="small muted">No weather loaded yet – using moderate defaults.</span>`}
+    </div>
+    ${fuel.wxManual?`<div class="form" style="margin-top:10px">
+      <div><label>Temp (°F)</label><input type="number" value="${fuel.wxTempF}" onchange="setFuel('wxTempF',this.value)"></div>
+      <div><label>Humidity (%)</label><input type="number" value="${fuel.wxHum}" onchange="setFuel('wxHum',this.value)"></div>
+      <div><label>Wind (mph)</label><input type="number" value="${fuel.wxWindMph}" onchange="setFuel('wxWindMph',this.value)"></div>
+    </div>`:''}
+    ${wx&&(adj.heatSlowPct>0||adj.bikeWindPct>0)?`<div class="note" style="margin:12px 0 0">🌡 Weather impact: <b>${adj.zone}</b> — adjustments applied (${adj.bikeWindPct>0?`bike +${(adj.bikeWindPct*100).toFixed(1)}% wind`:'no bike wind adj'}${tri?' · ':''}${adj.heatSlowPct>0?`run +${(adj.heatSlowPct*100).toFixed(1)}% heat/humidity`:'no run heat adj'}).</div>`:''}
   </div>
+
   <div class="grid two no-print">
     ${tri?`<div class="card">
-      <h2>🚴 Bike Fueling (~${fmtT(bikeMin*60)})</h2>
+      <h2>🚴 Bike Setup (~${fmtT(bikeAdjMin*60)}${bikeAdjMin!==bikeBaseMin?` <span class="small muted" style="font-weight:400">(base ${fmtT(bikeBaseMin*60)})</span>`:''})</h2>
       <div class="form">
+        <div><label>Top Tube bottle (carbs)</label><select onchange="setFuel('ttSize',this.value)">
+          <option value="500" ${ttVol===500?'selected':''}>500 ml concentrated</option>
+          <option value="250" ${ttVol===250?'selected':''}>250 ml concentrated</option>
+        </select></div>
+        <div><label>BTA/BTS bottle size (ml)</label><input type="number" value="${fuel.bottleMl}" onchange="setFuel('bottleMl',this.value)"></div>
         <div><label>Target carbs / hr (g)</label><input type="number" value="${fuel.bikeCarbsHr}" onchange="setFuel('bikeCarbsHr',this.value)"></div>
-        <div><label>Bottles</label><input type="number" min="1" max="6" value="${fuel.bikeBottles}" onchange="setFuel('bikeBottles',this.value)"></div>
-        <div><label>Bottle size (oz)</label><input type="number" value="${fuel.bikeBottleOz}" onchange="setFuel('bikeBottleOz',this.value)"></div>
-        <div><label>Mix carbs / scoop (g)</label><input type="number" value="${fuel.mixCarbs}" onchange="setFuel('mixCarbs',this.value)"></div>
-        <div><label>Gel carbs (g)</label><input type="number" value="${fuel.gelCarbs}" onchange="setFuel('gelCarbs',this.value)"></div>
+        <div><label>Sodium / hr (mg)</label><input type="number" value="${bikeSodiumHr}" onchange="setFuel('bikeSodiumHr',this.value)" ${wx?'title="Auto-adjusted from weather; disable manual/weather to override"':''}></div>
+        <div><label>Fluid / hr (ml)</label><input type="number" value="${bikeFluidHr}" onchange="setFuel('bikeFluidHr',this.value)"></div>
       </div>
       <div class="tot" style="margin-top:12px">
-        <span><b>${scoopsPerBottle}</b> scoops / bottle</span>
-        <span><b>${mixTotalG}g</b> drink mix</span>
-        <span><b>${bikeGels}</b> gel${bikeGels===1?'':'s'}</span>
-        <span><b>${mixTotalG+bikeGels*fuel.gelCarbs}g</b> total</span>
+        <span><b>${bikeCarbsTotal}g</b> total carbs</span>
+        <span><b>${bikeSodiumTotal}mg</b> sodium</span>
+        <span><b>${bikeWaterTotal}ml</b> water</span>
+        <span><b>${needBottles}/${capBottles}</b> bottles used</span>
       </div>
+      <table style="margin-top:8px;font-size:13px">
+        <tr><th>Location</th><th>Capacity</th><th>Recommended Fill</th></tr>
+        <tr><td><b>Top Tube</b></td><td>1× ${ttVol} ml</td><td><b>${bikeCarbsTotal}g</b> homemade carbs + ~<b>${ttWaterMl} ml</b> water (concentrated)</td></tr>
+        <tr><td><b>BTA</b></td><td>${fuel.btaCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btaPlan)}</td></tr>
+        <tr><td><b>BTS</b></td><td>${fuel.btsCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btsPlan)}</td></tr>
+      </table>
+      <p class="small muted" style="margin:8px 0 0">Total carry capacity: ${(capMl/1000).toFixed(1)} L fluid + ${ttVol} ml carb concentrate.</p>
     </div>`:''}
+
     <div class="card">
-      <h2>🏃 Run Fueling (~${fmtT(runMin*60)})</h2>
+      <h2>🏃 Run Setup – 150 ml Flask (~${fmtT(runAdjMin*60)}${runAdjMin!==runBaseMin?` <span class="small muted" style="font-weight:400">(base ${fmtT(runBaseMin*60)})</span>`:''})</h2>
       <div class="form">
         <div><label>Target carbs / hr (g)</label><input type="number" value="${fuel.runCarbsHr}" onchange="setFuel('runCarbsHr',this.value)"></div>
-        <div><label>Soft-flask / gel size (g)</label><input type="number" value="${fuel.flaskCarbs}" onchange="setFuel('flaskCarbs',this.value)"></div>
-        <div><label>Aid-station water interval (m)</label><input type="number" value="${fuel.aidInterval}" onchange="setFuel('aidInterval',this.value)"></div>
+        <div><label>Sodium / hr (mg)</label><input type="number" value="${runSodiumHr}" onchange="setFuel('runSodiumHr',this.value)"></div>
+        <div><label>Aid-station water (min)</label><input type="number" value="${fuel.aidInterval}" onchange="setFuel('aidInterval',this.value)"></div>
       </div>
       <div class="tot" style="margin-top:12px">
-        <span><b>${flasks}</b> flask${flasks===1?'':'s'}/gel${flasks===1?'':'s'}</span>
-        <span>Sip every <b>~${sipMin}m</b></span>
-        <span><b>${runTotalG}g</b> target total</span>
+        <span><b>${runCarbsTotal}g</b> homemade carbs</span>
+        <span><b>${runSodiumTotal}mg</b> sodium</span>
+        <span><b>~${runFlaskWaterMl}ml</b> water in flask</span>
       </div>
+      <p class="small muted" style="margin:6px 0 0">Pack <b>one 150 ml concentrated soft flask</b>. Pull roughly every <b>${pullEvery} min</b> and chase with plain water at aid stations every ~${fuel.aidInterval} min.</p>
     </div>
   </div>
+
   <div class="card">
     <h2>📋 Race-Day Cheat Sheet – ${esc(label)}</h2>
     <pre style="white-space:pre-wrap;background:#0d1328;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px">${esc(cheat)}</pre>
@@ -1345,7 +1343,6 @@ $('#saveSet').onclick=async()=>{
 function renderAll(){
   analyze();
   try{renderDash()}catch(e){console.error('renderDash:',e)}
-  try{renderPlan()}catch(e){console.error('renderPlan:',e)}
   try{renderFueling()}catch(e){console.error('renderFueling:',e)}
   try{renderGoals()}catch(e){console.error('renderGoals:',e)}
 }
