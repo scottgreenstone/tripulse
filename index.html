@@ -1167,7 +1167,7 @@ function fuelDurations(adj){
   }
   const bikeAdjMin=Math.round(bikeBaseMin*(1+(adj?adj.bikeWindPct:0)));
   const runAdjMin=Math.round(runBaseMin*(1+(adj?adj.heatSlowPct:0)));
-  return{bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri};
+  return{bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri,distKey};
 }
 function renderFueling(){
   const el=$('#fueling');if(!el)return;
@@ -1175,40 +1175,54 @@ function renderFueling(){
   const up=goals.filter(g=>g.type==='race'&&pd(g.start).getTime()>=mid).sort((a,b)=>a.start<b.start?-1:1);
   const wx=activeWeather();
   const adj=wxAdjustments(wx);
-  const {bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri}=fuelDurations(adj);
+  const {bikeBaseMin,runBaseMin,bikeAdjMin,runAdjMin,label,tri,distKey}=fuelDurations(adj);
+
+  const is703=distKey==='70.3';
+  const isFullIM=distKey==='ironman';
+  const loadFactor=isFullIM?0.5:1;
+  const btaCount=Number(fuel.btaCount)||2;
+  const btsCount=is703?0:(Number(fuel.btsCount)||2);
 
   const bikeH=bikeAdjMin/60,runH=runAdjMin/60;
   const bikeFluidHr=wx?adj.fluidRec:(fuel.bikeFluidHr||750);
   const bikeSodiumHr=wx?adj.sodiumRec:(fuel.bikeSodiumHr||650);
-  const bikeCarbsTotal=Math.round(bikeH*fuel.bikeCarbsHr);
-  const bikeSodiumTotal=Math.round(bikeH*bikeSodiumHr);
-  const bikeWaterTotal=Math.round(bikeH*bikeFluidHr);
+  const bikeCarbsFull=Math.round(bikeH*fuel.bikeCarbsHr);
+  const bikeSodiumFull=Math.round(bikeH*bikeSodiumHr);
+  const bikeWaterFull=Math.round(bikeH*bikeFluidHr);
+  const bikeCarbsLoad=Math.round(bikeCarbsFull*loadFactor);
+  const bikeSodiumLoad=Math.round(bikeSodiumFull*loadFactor);
+  const bikeWaterLoad=Math.round(bikeWaterFull*loadFactor);
 
   const ttVol=Number(fuel.ttSize)||500;
-  const ttWaterMl=Math.max(50,Math.round(ttVol-bikeCarbsTotal*0.65));
+  const ttWaterMl=Math.max(50,Math.round(ttVol-bikeCarbsLoad*0.65));
 
-  const capBottles=(Number(fuel.btaCount)||2)+(Number(fuel.btsCount)||2);
+  const capBottles=btaCount+btsCount;
   const capMl=capBottles*(Number(fuel.bottleMl)||750);
-  const needBottles=Math.ceil(bikeWaterTotal/(Number(fuel.bottleMl)||750));
+  const needBottles=Math.ceil(bikeWaterLoad/(Number(fuel.bottleMl)||750));
 
-  const runCarbsTotal=Math.round(runH*fuel.runCarbsHr);
+  const runCarbsFull=Math.round(runH*fuel.runCarbsHr);
   const runSodiumHr=wx?adj.runSodRec:(fuel.runSodiumHr||500);
-  const runSodiumTotal=Math.round(runH*runSodiumHr);
-  const runFlaskWaterMl=Math.max(40,Math.round(150-runCarbsTotal*0.65));
-  const pullEvery=runAdjMin>0?Math.max(12,Math.round(runAdjMin/Math.max(1,Math.ceil(runCarbsTotal/25)))):20;
+  const runSodiumFull=Math.round(runH*runSodiumHr);
+  const runCarbsLoad=Math.round(runCarbsFull*loadFactor);
+  const runSodiumLoad=Math.round(runSodiumFull*loadFactor);
+  const runFlaskWaterMl=Math.max(40,Math.round(150-runCarbsLoad*0.65));
+  const pullEvery=runAdjMin>0?Math.max(12,Math.round((runAdjMin*loadFactor)/Math.max(1,Math.ceil(runCarbsLoad/25)))):20;
 
+  const halfNote=(load,full,u)=>isFullIM?`${load}${u} (1st half · ${full}${u} full)`:`${load}${u}`;
   const cheat=`TriPulse Race-Day Fueling – ${label}\n`+
+    (isFullIM?`Special Needs Strategy: Amounts below are HALF of race needs (swap everything at Special Needs).\n`:'')+
+    (is703?`70.3 Bike Setup: Top Tube + BTA only (no BTS bottles).\n`:'')+
     (wx?`Weather (${wx.label}): ${wx.tempF}°F · ${wx.hum}% RH · ${wx.windMph} mph wind → ${adj.zone}\n`:'')+
     `Breakfast: ${fuel.breakfast}\n`+
     (tri?`\nBIKE (~${fmtT(bikeAdjMin*60)}${bikeAdjMin!==bikeBaseMin?` vs ${fmtT(bikeBaseMin*60)} flat/calm`:''}):\n`+
       `- Hourly: ${fuel.bikeCarbsHr}g carbs · ${bikeSodiumHr}mg sodium · ${bikeFluidHr}ml water\n`+
-      `- Full leg: ${bikeCarbsTotal}g carbs · ${bikeSodiumTotal}mg sodium · ${bikeWaterTotal}ml water\n`+
-      `- Top Tube (${ttVol}ml): Mix ${bikeCarbsTotal}g homemade carbs + ~${ttWaterMl}ml water (concentrated)\n`+
-      `- BTA (${fuel.btaCount}× ${fuel.bottleMl}ml): ${adj.btaPlan}\n`+
-      `- BTS (${fuel.btsCount}× ${fuel.bottleMl}ml): ${adj.btsPlan}\n`:'')+
+      `- Carry load: ${halfNote(bikeCarbsLoad,bikeCarbsFull,'g')} carbs · ${halfNote(bikeSodiumLoad,bikeSodiumFull,'mg')} sodium · ${halfNote(bikeWaterLoad,bikeWaterFull,'ml')} water\n`+
+      `- Top Tube (${ttVol}ml): Mix ${bikeCarbsLoad}g homemade carbs + ~${ttWaterMl}ml water (concentrated)\n`+
+      `- BTA (${btaCount}× ${fuel.bottleMl}ml): ${adj.btaPlan}\n`+
+      (is703?`- BTS: None (70.3 uses Top Tube + BTA only)\n`:`- BTS (${btsCount}× ${fuel.bottleMl}ml): ${adj.btsPlan}\n`):'')+
     `\nRUN (~${fmtT(runAdjMin*60)}${runAdjMin!==runBaseMin?` vs ${fmtT(runBaseMin*60)} cool baseline`:''}):\n`+
     `- Hourly: ${fuel.runCarbsHr}g carbs · ${runSodiumHr}mg sodium\n`+
-    `- 150ml Soft Flask: Mix ${runCarbsTotal}g homemade carbs + ${runSodiumTotal}mg sodium + ~${runFlaskWaterMl}ml water\n`+
+    `- 150ml Soft Flask: Mix ${halfNote(runCarbsLoad,runCarbsFull,'g')} homemade carbs + ${halfNote(runSodiumLoad,runSodiumFull,'mg')} sodium + ~${runFlaskWaterMl}ml water\n`+
     `- Dosing: Pull ~every ${pullEvery} min + plain water chase at aid stations (every ~${fuel.aidInterval}m)`;
 
   el.innerHTML=`<div class="card no-print">
@@ -1235,6 +1249,7 @@ function renderFueling(){
       <div><label>Humidity (%)</label><input type="number" value="${fuel.wxHum}" onchange="setFuel('wxHum',this.value)"></div>
       <div><label>Wind (mph)</label><input type="number" value="${fuel.wxWindMph}" onchange="setFuel('wxWindMph',this.value)"></div>
     </div>`:''}
+    ${isFullIM?`<div class="note" style="margin:12px 0 0">🎒 <b>Full Ironman (140.6) Special Needs:</b> Bike and run loads below are <b>half of total race needs</b> (1st half only). Replace everything with a matching backup set at Special Needs.</div>`:''}
     ${wx&&(adj.heatSlowPct>0||adj.bikeWindPct>0)?`<div class="note" style="margin:12px 0 0">🌡 Weather impact: <b>${adj.zone}</b> — adjustments applied (${adj.bikeWindPct>0?`bike +${(adj.bikeWindPct*100).toFixed(1)}% wind`:'no bike wind adj'}${tri?' · ':''}${adj.heatSlowPct>0?`run +${(adj.heatSlowPct*100).toFixed(1)}% heat/humidity`:'no run heat adj'}).</div>`:''}
   </div>
 
@@ -1246,24 +1261,24 @@ function renderFueling(){
           <option value="500" ${ttVol===500?'selected':''}>500 ml concentrated</option>
           <option value="250" ${ttVol===250?'selected':''}>250 ml concentrated</option>
         </select></div>
-        <div><label>BTA/BTS bottle size (ml)</label><input type="number" value="${fuel.bottleMl}" onchange="setFuel('bottleMl',this.value)"></div>
+        <div><label>${is703?'BTA bottle size (ml)':'BTA/BTS bottle size (ml)'}</label><input type="number" value="${fuel.bottleMl}" onchange="setFuel('bottleMl',this.value)"></div>
         <div><label>Target carbs / hr (g)</label><input type="number" value="${fuel.bikeCarbsHr}" onchange="setFuel('bikeCarbsHr',this.value)"></div>
         <div><label>Sodium / hr (mg)</label><input type="number" value="${bikeSodiumHr}" onchange="setFuel('bikeSodiumHr',this.value)" ${wx?'title="Auto-adjusted from weather; disable manual/weather to override"':''}></div>
         <div><label>Fluid / hr (ml)</label><input type="number" value="${bikeFluidHr}" onchange="setFuel('bikeFluidHr',this.value)"></div>
       </div>
       <div class="tot" style="margin-top:12px">
-        <span><b>${bikeCarbsTotal}g</b> total carbs</span>
-        <span><b>${bikeSodiumTotal}mg</b> sodium</span>
-        <span><b>${bikeWaterTotal}ml</b> water</span>
+        <span><b>${bikeCarbsLoad}g</b> ${isFullIM?'half':'total'} carbs${isFullIM?` <small class="muted">(${bikeCarbsFull}g full)</small>`:''}</span>
+        <span><b>${bikeSodiumLoad}mg</b> sodium${isFullIM?` <small class="muted">(${bikeSodiumFull}mg full)</small>`:''}</span>
+        <span><b>${bikeWaterLoad}ml</b> water${isFullIM?` <small class="muted">(${bikeWaterFull}ml full)</small>`:''}</span>
         <span><b>${needBottles}/${capBottles}</b> bottles used</span>
       </div>
       <table style="margin-top:8px;font-size:13px">
         <tr><th>Location</th><th>Capacity</th><th>Recommended Fill</th></tr>
-        <tr><td><b>Top Tube</b></td><td>1× ${ttVol} ml</td><td><b>${bikeCarbsTotal}g</b> homemade carbs + ~<b>${ttWaterMl} ml</b> water (concentrated)</td></tr>
-        <tr><td><b>BTA</b></td><td>${fuel.btaCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btaPlan)}</td></tr>
-        <tr><td><b>BTS</b></td><td>${fuel.btsCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btsPlan)}</td></tr>
+        <tr><td><b>Top Tube</b></td><td>1× ${ttVol} ml</td><td><b>${bikeCarbsLoad}g</b> homemade carbs + ~<b>${ttWaterMl} ml</b> water (concentrated)</td></tr>
+        <tr><td><b>BTA</b></td><td>${btaCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btaPlan)}</td></tr>
+        ${is703?`<tr><td><b>BTS</b></td><td class="muted">None (70.3)</td><td class="muted">No BTS bottles on 70.3 setup</td></tr>`:`<tr><td><b>BTS</b></td><td>${btsCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btsPlan)}</td></tr>`}
       </table>
-      <p class="small muted" style="margin:8px 0 0">Total carry capacity: ${(capMl/1000).toFixed(1)} L fluid + ${ttVol} ml carb concentrate.</p>
+      <p class="small muted" style="margin:8px 0 0">Total carry capacity: ${(capMl/1000).toFixed(1)} L fluid + ${ttVol} ml carb concentrate${isFullIM?' · swap with duplicate set at Bike Special Needs':''}.</p>
     </div>`:''}
 
     <div class="card">
@@ -1274,11 +1289,11 @@ function renderFueling(){
         <div><label>Aid-station water (min)</label><input type="number" value="${fuel.aidInterval}" onchange="setFuel('aidInterval',this.value)"></div>
       </div>
       <div class="tot" style="margin-top:12px">
-        <span><b>${runCarbsTotal}g</b> homemade carbs</span>
-        <span><b>${runSodiumTotal}mg</b> sodium</span>
+        <span><b>${runCarbsLoad}g</b> homemade carbs${isFullIM?` <small class="muted">(${runCarbsFull}g full)</small>`:''}</span>
+        <span><b>${runSodiumLoad}mg</b> sodium${isFullIM?` <small class="muted">(${runSodiumFull}mg full)</small>`:''}</span>
         <span><b>~${runFlaskWaterMl}ml</b> water in flask</span>
       </div>
-      <p class="small muted" style="margin:6px 0 0">Pack <b>one 150 ml concentrated soft flask</b>. Pull roughly every <b>${pullEvery} min</b> and chase with plain water at aid stations every ~${fuel.aidInterval} min.</p>
+      <p class="small muted" style="margin:6px 0 0">Pack <b>one 150 ml concentrated soft flask</b>${isFullIM?' (swap with duplicate flask at Run Special Needs)':''}. Pull roughly every <b>${pullEvery} min</b> and chase with plain water at aid stations every ~${fuel.aidInterval} min.</p>
     </div>
   </div>
 
