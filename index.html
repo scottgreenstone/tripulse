@@ -92,6 +92,9 @@ details.card>summary{cursor:pointer;font-weight:700}
 .rrg{display:grid;grid-template-columns:210px 1fr;gap:16px;align-items:center}@media(max-width:560px){.rrg{grid-template-columns:1fr}}
 .rsform{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:10px}.rsg{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px}.rsc{border:1px solid var(--line);border-radius:8px;padding:6px 10px}.rsc b{font-size:16px}.rsc.hi{border-color:#38bdf8}
 .dtog{background:none;border:0;color:inherit;font:inherit;font-weight:700;letter-spacing:.04em;cursor:pointer;padding:6px 0;display:flex;align-items:center;gap:8px}.dtog:hover{color:var(--text,#e8ecff)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0d1328;border:1px solid var(--acc);color:var(--tx);padding:10px 18px;border-radius:12px;font-size:13px;z-index:100;box-shadow:0 8px 24px #000a;opacity:0;pointer-events:none;transition:opacity .25s}.toast.on{opacity:1}
+.print-only{display:none}
+@media print{header,nav,.no-print{display:none!important}body{background:#fff;color:#000}.card{border:1px solid #ccc;background:#fff;color:#000}.muted{color:#555}.print-only{display:block}}
 </style>
 </head>
 <body>
@@ -110,10 +113,16 @@ details.card>summary{cursor:pointer;font-weight:700}
 </header>
 <nav>
   <button data-t="dash" class="on">Dashboard</button>
+  <button data-t="plan">Plan</button>
+  <button data-t="fueling">Fueling</button>
   <button data-t="goals">Goals</button>
 </nav>
 <main>
   <section class="tab on" id="dash"></section>
+
+  <section class="tab" id="plan"></section>
+
+  <section class="tab" id="fueling"></section>
 
   <section class="tab" id="goals">
     <div class="card">
@@ -138,7 +147,6 @@ details.card>summary{cursor:pointer;font-weight:700}
     <div id="g_searchwrap" class="hide" style="margin-bottom:14px"><input type="search" id="g_search" placeholder="Search races and goals – name, distance, month, priority, completed…" aria-label="Search goals" oninput="renderGoals()"></div>
     <div id="goalList"></div>
   </section>
-
 </main>
 
 <div id="lock" class="lock hide">
@@ -178,6 +186,7 @@ details.card>summary{cursor:pointer;font-weight:700}
   <p class="small" id="ftp_msg" style="color:var(--bad)"></p>
   <div class="row"><button class="btn" onclick="ftpSave()">Save</button><button class="btn alt" onclick="$('#dlgFtp').close()">Cancel</button></div>
 </dialog>
+
 <dialog id="dlgResult">
   <h2 style="margin-top:0">🏁 Race result – <span id="rs_name"></span></h2>
   <p class="small muted">Enter times as h:mm:ss, or mm:ss for transitions and short legs.</p>
@@ -192,6 +201,7 @@ details.card>summary{cursor:pointer;font-weight:700}
   <p class="small" id="rs_msg" style="color:var(--bad)"></p>
   <div class="row"><button class="btn" onclick="rsSave()">Save result</button><button class="btn alt hide" id="rs_clear" onclick="rsClear()">Clear result</button><button class="btn alt" onclick="$('#dlgResult').close()">Cancel</button></div>
 </dialog>
+
 <dialog id="dlg2">
   <h2 style="margin-top:0">☁ Cloud sync (Firebase)</h2>
   <p class="small muted">Saves your goals, race results and FTP entries to your own private Firebase database so any computer you sign in on has the same data.</p>
@@ -228,38 +238,62 @@ details.card>summary{cursor:pointer;font-weight:700}
   <p class="small" id="s_msg" style="color:var(--bad)"></p>
 </dialog>
 
-<script>
-const LOGO=`<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient><linearGradient id="lp" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e0f7ff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#lg)"/><path d="M8 40 Q14 34 20 40 T32 40" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2.5" stroke-linecap="round"/><path d="M6 34 H19 L25 14 L34 50 L40 28 L44 34 H58" fill="none" stroke="url(#lp)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="50" r="3" fill="#fff"/><circle cx="44" cy="50" r="3" fill="#fff" fill-opacity=".6"/><circle cx="12" cy="50" r="3" fill="#fff" fill-opacity=".35"/></svg>`;
-document.getElementById('logo').innerHTML=LOGO;
-document.getElementById('lockLogo').innerHTML=LOGO.replace(/id="lg"/g,'id="lg2"').replace(/#lg\)/g,'#lg2)').replace(/id="lp"/g,'id="lp2"').replace(/#lp\)/g,'#lp2)');
-document.querySelector('link[rel=icon]').href='data:image/svg+xml,'+encodeURIComponent(LOGO.replace(/id="lg"/g,'id="fg"').replace(/#lg/g,'#fg').replace(/id="lp"/g,'id="fp"').replace(/#lp/g,'#fp'));
+<div id="toast" class="toast"></div>
 
-/* ---------- helpers ---------- */
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const pad=n=>String(n).padStart(2,'0');
-const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-const pd=s=>{const [y,m,d]=s.slice(0,10).split('-').map(Number);return new Date(y,m-1,d)};
-const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
-const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const hrs=s=>(s/3600).toFixed(1);
-const fmtDate=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
-const fmtDT=s=>new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
-const SPORTS=['swim','bike','run'];
-const ICON={swim:'🏊',bike:'🚴',run:'🏃',strength:'🏋️',race:'🏁',other:'•'};
-const COL={swim:'#38bdf8',bike:'#f59e0b',run:'#34d399',other:'#a78bfa'};
-const sportOf=t=>{t=t||'';if(/swim/i.test(t))return 'swim';if(/ride|bike|cycl/i.test(t))return 'bike';if(/run/i.test(t))return 'run';return 'other'};
-const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}cloudMark(k)}};
-const SYNC_KEYS=['tp_goals','tp_wlb','tp_ftp'];
-let cloudApplying=false,cloudTimer=null,appReady=false;
-const localUpdated=()=>{try{return Number(localStorage.getItem('tp_updated'))||0}catch(e){return 0}};
-function cloudMark(k){if(!appReady||cloudApplying||!SYNC_KEYS.includes(k))return;try{localStorage.setItem('tp_updated',String(Date.now()))}catch(e){}clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,3000)}
+<script>
+/* ---------- threshold progression (eFTP + run pace + swim CSS) ---------- */
+let hist=store.get('tp_hist52',{bike:{},run:{},swim:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};if(!hist.swim)hist.swim={};
+const HIST_WEEKS=53,HIST_BATCH=13;let histBusy=false;
+const curveList=r=>!r?[]:Array.isArray(r)?r:(r.list||r.curves||(r.secs?[r]:[]));
+const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
+const swimYdFromCS=cs=>100/cs*0.9144;     // m/s -> seconds per 100 yd
+const fmtSwim=v=>{const m=Math.floor(v/60),sc=Math.round(v%60);return sc===60?(m+1)+':00':m+':'+pad(sc)};
+function swimCssNow(){
+  if(!data)return null;
+  if(data.swimCS&&data.swimCS.v>0)return{v:swimYdFromCS(data.swimCS.v),src:data.swimCS.src,curve:true};
+  const c=thresholds().css;return c?{v:c*0.9144,src:'intervals.icu swim threshold',curve:false}:null;
+}
+function recordNow(){
+  if(!data||data.demo)return;const t=ymd(new Date());
+  if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
+  const sw=swimCssNow();if(sw&&sw.v>0)hist.swim[t]=sw.v;
+  for(const k of ['run','swim'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d];
+  store.set('tp_hist52',hist);
+}
+async function loadHist(){
+  if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
+  const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
+  for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
+  const need=ends.filter(e=>hist.run[e]===undefined).reverse();
+  if(!need.length)return;histBusy=true;renderDash();
+  try{
+    for(let c=0;c<need.length;c+=HIST_BATCH){
+      const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
+      const rcr=await api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null);
+      const rl=curveList(rcr),pick=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
+      if(rcr){
+        chunk.forEach((e,i)=>{const rc=pick(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
+        store.set('tp_hist52',hist);
+      }
+      renderDash();
+    }
+  }catch(e){}
+  histBusy=false;recordNow();renderDash();
+}
+function demoHist(){
+  const t=new Date(),r=[],s=[];
+  for(let i=HIST_WEEKS;i>=0;i--){
+    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
+    r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04});
+    s.push({d,v:106-k*0.14+Math.sin(k/3)*0.6});
+  }
+  return{bike:[],run:r,swim:s};
+}
 
 /* ---------- state ---------- */
 let cfg=store.get('tp_cfg',{id:'',key:''}), goals=store.get('tp_goals',[]), data=store.get('tp_data',null), ST=null;
 
 goals.forEach(g=>{if(g.metric&&/km$/.test(g.metric)){g.metric=g.metric.replace(/km$/,'mi');g.target*=0.621371;if(g.baseline!=null)g.baseline*=0.621371}});goals.forEach(g=>{if(g.metric==='runpace'&&g.paceUnit!=='mi'){g.target*=1.609344;if(g.baseline!=null)g.baseline*=1.609344;g.paceUnit='mi'}});store.set('tp_goals',goals);
-
 
 /* ---------- intervals.icu ---------- */
 async function api(path,opts={}){
@@ -288,6 +322,7 @@ async function sync(){
     setStatus('Error: '+msg,'err');$('#s_msg').textContent=msg;return false;
   }
 }
+
 /* ---------- threshold progression (eFTP + run pace) ---------- */
 let hist=store.get('tp_hist52',{bike:{},run:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};
 const HIST_WEEKS=53,HIST_BATCH=13;let histBusy=false;
@@ -295,18 +330,18 @@ const curveList=r=>!r?[]:Array.isArray(r)?r:(r.list||r.curves||(r.secs?[r]:[]));
 const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
 const swimYdFromCS=cs=>100/cs*0.9144;     // m/s -> seconds per 100 yd
 const fmtSwim=v=>{const m=Math.floor(v/60),sc=Math.round(v%60);return sc===60?(m+1)+':00':m+':'+pad(sc)};
-function swimCssNow(){ // seconds per 100 yd: 42-day swim curve if available, else the swim threshold pace set in intervals.icu
+function swimCssNow(){
   if(!data)return null;
   if(data.swimCS&&data.swimCS.v>0)return{v:swimYdFromCS(data.swimCS.v),src:data.swimCS.src,curve:true};
   const c=thresholds().css;return c?{v:c*0.9144,src:'intervals.icu swim threshold',curve:false}:null;
 }
-function recordNow(){ // remember today's 42-day run value so the graph keeps growing even if past curves can't be fetched
+function recordNow(){
   if(!data||data.demo)return;const t=ymd(new Date());
   if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
-  for(const d of Object.keys(hist.run))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist.run[d]; // one point a week, plus today
+  for(const d of Object.keys(hist.run))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist.run[d];
   store.set('tp_hist52',hist);
 }
-async function loadHist(){ // a 42-day pace curve ending on each of the last ~53 Sundays; weeks already loaded are not fetched again
+async function loadHist(){
   if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
   const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
   for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
@@ -317,7 +352,7 @@ async function loadHist(){ // a 42-day pace curve ending on each of the last ~53
       const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
       const rcr=await api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null);
       const rl=curveList(rcr),pick=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
-      if(rcr){ // 0 = asked, nothing found (so it isn't asked again); only set when intervals.icu answered
+      if(rcr){
         chunk.forEach((e,i)=>{const rc=pick(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
         store.set('tp_hist52',hist);
       }
@@ -331,12 +366,12 @@ function demoHist(){
   for(let i=HIST_WEEKS;i>=0;i--){const k=HIST_WEEKS-i;r.push({d:ymd(addDays(t,-7*i)),v:9.2-k*0.015+Math.cos(k/3)*0.04})}
   return{bike:[],run:r};
 }
-function histSeries(k){ // rolling 12 months
+function histSeries(k){
   const c=new Date();c.setFullYear(c.getFullYear()-1);const cut=ymd(c);
   if(data&&data.demo&&data.hist)return(data.hist[k]||[]).filter(p=>p.d>=cut);
   return Object.keys(hist[k]||{}).filter(d=>d>=cut).sort().map(d=>({d,v:hist[k][d]})).filter(x=>x.v>0);
 }
-function progChart(pts,o){ // o: {col,fmt,invert,id}
+function progChart(pts,o){
   const W=560,H=210,pl=48,pr=18,pt=16,pb=28;
   if(pts.length<2)return `<p class="small muted" style="margin:0">${histBusy?'Loading 52 weeks of history from intervals.icu…':"Not enough history yet. Past 42-day curves load when you sync; if intervals.icu doesn't return them, a point is saved each time you sync and the line fills in over the coming weeks."}</p>`;
   const t0=pd(pts[0].d).getTime(),t1=pd(pts[pts.length-1].d).getTime(),span=Math.max(1,t1-t0);
@@ -360,11 +395,12 @@ function progCard(title,pts,o,deltaFn){
   else if(pts.length===1)head=`<b style="font-size:24px">${o.fmt(pts[0].v)}</b>`;
   return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${progChart(pts,o)}<div class="small muted">Each point is the 42-day critical speed (your threshold pace) at that date, over a rolling 12 months.${o.invert?' Faster is higher on this chart.':''}${histBusy?' Loading history…':''}</div></div>`;
 }
+
 /* ---------- cycling FTP: entered by hand, shown over a rolling 12 months ---------- */
 const FTP_START='2026-11-01',FTP0=175;
 let ftpLog=store.get('tp_ftp',null);
 if(!ftpLog||!ftpLog.e){ftpLog={e:{[FTP_START]:FTP0}};
-  const old=store.get('tp_thrlog',null);if(old&&old.bike)Object.keys(old.bike).forEach(d=>{if(old.bike[d]>0)ftpLog.e[d]=old.bike[d]}); // keep entries made in the earlier version
+  const old=store.get('tp_thrlog',null);if(old&&old.bike)Object.keys(old.bike).forEach(d=>{if(old.bike[d]>0)ftpLog.e[d]=old.bike[d]});
   store.set('tp_ftp',ftpLog)}
 function ftpSeries(){
   if(data&&data.demo){const out=[],t=new Date();for(let i=11;i>=0;i--)out.push({d:ymd(new Date(t.getFullYear(),t.getMonth()-i,1)),v:190+(11-i)*3.5});return out}
@@ -379,7 +415,7 @@ function ftpChart(pts){
   for(let m=new Date(ws.getFullYear(),ws.getMonth()+1,1);m<=t;m=new Date(m.getFullYear(),m.getMonth()+1,1)){const x=X(ymd(m)).toFixed(1),lbl=m.toLocaleDateString(undefined,m.getMonth()===0?{month:'short',year:'2-digit'}:{month:'short'});
     g+=`<line x1="${x}" x2="${x}" y1="${H-pb}" y2="${H-pb+4}" stroke="#27325a"/><text x="${x}" y="${H-10}" fill="#8b97c4" font-size="11" text-anchor="middle">${lbl}</text>`}
   if(pts.length>1)g+=`<path d="${pts.map((p,i)=>`${i?'L':'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ')}" fill="none" stroke="${COL.bike}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-  const lp=pts[pts.length-1];if(pd(lp.d)<t)g+=`<line x1="${X(lp.d).toFixed(1)}" x2="${W-pr}" y1="${Y(lp.v).toFixed(1)}" y2="${Y(lp.v).toFixed(1)}" stroke="${COL.bike}" stroke-width="2" stroke-dasharray="5 4" opacity=".7"/>`; // FTP is assumed unchanged until the next entry
+  const lp=pts[pts.length-1];if(pd(lp.d)<t)g+=`<line x1="${X(lp.d).toFixed(1)}" x2="${W-pr}" y1="${Y(lp.v).toFixed(1)}" y2="${Y(lp.v).toFixed(1)}" stroke="${COL.bike}" stroke-width="2" stroke-dasharray="5 4" opacity=".7"/>`;
   pts.forEach((p,i)=>{const last=i===pts.length-1;g+=`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last?5:3.5}" fill="${last?COL.bike:'#141b30'}" stroke="${COL.bike}" stroke-width="2"><title>${esc(fmtDateY(pd(p.d)))}: ${Math.round(p.v)} W</title></circle>`});
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Cycling FTP, rolling 12 months">${g}</svg>`;
 }
@@ -409,9 +445,11 @@ function ftpSave(){
 function ftpDel(d){delete ftpLog.e[d];store.set('tp_ftp',ftpLog);renderDash()}
 function csBlock(){
   const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running threshold pace, 42-day critical speed, rolling 12 months'};
-  return `<div class="grid two">
+  const swim={col:COL.swim,fmt:v=>fmtSwim(v)+' /100yd',axis:fmtSwim,invert:true,id:'Swim CSS, seconds per 100 yards, rolling 12 months'};
+  return `<div class="grid three">
     ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
     ${ftpCard()}
+    ${progCard('🏊 Swim CSS (per 100 yd)',histSeries('swim'),swim,(a,b)=>({good:b<=a,txt:Math.abs(Math.round(a-b))+' sec/100yd '+(b<=a?'faster':'slower')}))}
   </div>`;
 }
 function progBlock(){
@@ -425,7 +463,7 @@ const fmtDateY=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric',ye
 
 /* ---------- running heart decoupling (aerobic drift) ---------- */
 const DEC={run:{re:/Run/,title:'Run heart decoupling',what:'run',pair:'Pace-to-heart-rate',col:'#f472b6'},bike:{re:/Ride/,title:'Cycling heart decoupling',what:'ride',pair:'Power-to-heart-rate',col:'#fb923c'}};
-function decouplingData(kind){ // runs/rides of 30+ min in the last 42 days that intervals.icu calculated decoupling for
+function decouplingData(kind){
   const cut=addDays(new Date(),-42);
   const pts=((data&&data.acts)||[]).filter(a=>DEC[kind].re.test(a.type||'')&&a.decoupling!=null&&isFinite(a.decoupling)&&Math.abs(a.decoupling)<50&&(a.moving_time||0)>=1800&&a.start_date_local&&pd(a.start_date_local)>=cut)
     .map(a=>({d:a.start_date_local.slice(0,10),v:+a.decoupling,n:a.name||DEC[kind].title})).sort((x,y)=>x.d<y.d?-1:1);
@@ -433,8 +471,8 @@ function decouplingData(kind){ // runs/rides of 30+ min in the last 42 days that
 }
 function decChart(pts,avg,col){
   const W=560,H=210,pl=48,pr=18,pt=16,pb=28,end=new Date(),t0=addDays(end,-42).getTime(),span=end.getTime()-t0;
-  let mn=Math.min(0,...pts.map(p=>p.v))-1,mx=Math.max(10,...pts.map(p=>p.v))+1; // always show 0% to 10% so the good/ok/high zones are visible
-  const X=d=>pl+Math.min(1,Math.max(0,(pd(d).getTime()-t0)/span))*(W-pl-pr),Y=v=>pt+(v-mn)/(mx-mn)*(H-pt-pb); // less drift = higher
+  let mn=Math.min(0,...pts.map(p=>p.v))-1,mx=Math.max(10,...pts.map(p=>p.v))+1;
+  const X=d=>pl+Math.min(1,Math.max(0,(pd(d).getTime()-t0)/span))*(W-pl-pr),Y=v=>pt+(v-mn)/(mx-mn)*(H-pt-pb);
   let g='';
   for(let i=0;i<=3;i++){const v=mn+(mx-mn)*i/3,y=Y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#27325a"/><text x="${pl-6}" y="${(y+4).toFixed(1)}" fill="#8b97c4" font-size="11" text-anchor="end">${v.toFixed(0)}%</text>`}
   [[5,'#34d399'],[10,'#fbbf24']].forEach(([v,c])=>{const y=Y(v).toFixed(1);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="${c}" stroke-dasharray="3 5" opacity=".55"/><text x="${W-pr}" y="${(Y(v)-4).toFixed(1)}" fill="${c}" font-size="10" text-anchor="end" opacity=".8">${v}%</text>`});
@@ -465,17 +503,17 @@ function demoData(){
 
 /* ---------- analysis ---------- */
 const firstCurve=r=>!r?null:Array.isArray(r)?r[0]:(r.list&&r.list[0])||(r.curves&&r.curves[0])||(r.secs?r:null);
-function regress(pts,lo,hi){ // pts: [t, work/distance]; slope = CP / CS
+function regress(pts,lo,hi){
   const q=pts.filter(x=>x[0]>=lo&&x[0]<=hi&&x[1]>0);if(q.length<4)return null;
   const n=q.length,sx=q.reduce((a,p)=>a+p[0],0),sy=q.reduce((a,p)=>a+p[1],0),sxy=q.reduce((a,p)=>a+p[0]*p[1],0),sxx=q.reduce((a,p)=>a+p[0]*p[0],0);
   return (n*sxy-sx*sy)/(n*sxx-sx*sx);
 }
 const arr=(c,...ks)=>{for(const k of ks)if(Array.isArray(c[k])&&c[k].length)return c[k];return null};
-function curvePts(cur,pace){ // returns [seconds, work(J) or distance(m)] pairs from whatever shape the curve uses
+function curvePts(cur,pace){
   const secs=arr(cur,'secs','times','time','seconds'),dist=arr(cur,'distance','distances','dist','meters');
   const vals=arr(cur,'watts','values','speeds','speed','pace');
   if(secs&&dist&&secs.length===dist.length)return secs.map((t,i)=>[t,dist[i]]);
-  if(dist&&vals&&dist.length===vals.length)return vals.map((t,i)=>[t,dist[i]]);          // values = time at each distance
+  if(dist&&vals&&dist.length===vals.length)return vals.map((t,i)=>[t,dist[i]]);
   if(secs&&vals){
     const pos=vals.filter(x=>x>0).sort((a,b)=>a-b),med=pos.length?pos[Math.floor(pos.length/2)]:0;
     return secs.map((t,i)=>{let v=vals[i];if(!(v>0))return[t,0];if(pace&&med>20)v=1000/v;return[t,v*t]})}
@@ -492,7 +530,7 @@ function fitCS(cur){
   const m=cur.pace_model||cur.mmp_model||cur.model||{},d=m.critical_speed||m.cs||m.critical_power;if(d>1&&d<10)return d;
   return fitLine(cur,true);
 }
-function fitSwimCS(cur){ // critical swim speed (m/s) from a swim pace curve; swim speeds are far below run speeds, so the usual plausibility range doesn't apply
+function fitSwimCS(cur){
   if(!cur)return null;
   const m=cur.pace_model||cur.mmp_model||cur.model||{},d=m.critical_speed||m.cs;if(d>.4&&d<2.5)return d;
   const pts=curvePts(cur,true);if(!pts)return null;
@@ -563,18 +601,18 @@ function bodyFatCard(){
   const dd=d!=null?d:(v.length>1?last-v[0]:0),col='#a78bfa',arrow=dd>0?'▲':dd<0?'▼':'→';
   return `<div class="kpi"><span>Body fat · 28-day trend</span><b>${last.toFixed(1)}<small style="font-size:13px"> %</small></b>${spark(v,col)}<em style="color:${col}">${arrow} 7-day avg ${a7.toFixed(1)}${d!=null?` (${d>0?'+':''}${d.toFixed(1)} vs prior week)`:''}</em></div>`;
 }
-const trendBlock=()=>`<div class="grid kpis" style="margin-bottom:18px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${trendCard('HRV','hrv','ms',true)}${trendCard('Resting HR','restingHR','bpm',false)}${trendCard('Sleep score','sleepScore','',true)}${weightCard()}${bodyFatCard()}</div>
-`;
+const trendBlock=()=>`<div class="grid kpis" style="margin-bottom:18px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${trendCard('HRV','hrv','ms',true)}${trendCard('Resting HR','restingHR','bpm',false)}${trendCard('Sleep score','sleepScore','',true)}${weightCard()}${bodyFatCard()}</div>`;
+
 /* ---------- race predictions ---------- */
 let wLb=store.get('tp_wlb',165);
 function setWeight(v){const n=parseFloat(v);if(n>60&&n<500){wLb=n;store.set('tp_wlb',n);renderDash()}}
 const fmtT=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h?`${h}:${pad(m)}:${pad(s)}`:`${m}:${pad(s)}`};
-function runSecs(km){ // standalone run time from critical speed (10k ≈ CS pace), Riegel-style fatigue exponent
+function runSecs(km){
   const T=ST.thr;if(!T.rp)return null;const t10=10*T.rp*60,M=42.195;
   if(km<=M)return t10*Math.pow(km/10,1.06);
   return t10*Math.pow(M/10,1.06)*Math.pow(km/M,1.10);
 }
-function bikeKmh(P,massKg){ // flat, no wind: aero + rolling resistance
+function bikeKmh(P,massKg){
   const rho=1.2,cda=.32,crr=.004,eff=.975,g=9.81;let lo=1,hi=25;
   for(let i=0;i<60;i++){const v=(lo+hi)/2,need=.5*rho*cda*v**3+crr*massKg*g*v;if(need>P*eff)hi=v;else lo=v}
   return lo*3.6;
@@ -607,7 +645,8 @@ function predBlock(){
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">RUNNING</td></tr>${P.run.map(row).join('')}</table></div>
    <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed (10k ≈ CS pace) with a fatigue curve for longer distances; the bike uses your eFTP at a typical race-day % on a flat, no-wind course (CdA 0.32, 9 kg bike, your weight); swim uses your CSS +3% for open water; triathlon runs are slowed 3–12% for fatigue off the bike. Treat them as a guide, not a promise.</p></div>`;
 }
-/* ---------- training readiness (from intervals.icu HRV, resting HR, sleep score and form) ---------- */
+
+/* ---------- training readiness ---------- */
 function readiness(){
   if(!ST||!data)return null;
   const comps=[],cl=(x)=>Math.max(0,Math.min(100,x));
@@ -634,6 +673,7 @@ function readyBlock(){
    <div>${rows}${R.missing?`<p class="small muted" style="margin:0">Based on ${R.comps.length} of 4 markers – the rest weren't available in your intervals.icu data.</p>`:''}</div></div>
    <p class="small muted" style="margin:10px 0 0">Score combines HRV (30%), sleep (25%), form (25%) and resting HR (20%) using the latest 3 days against your own 4-week baseline. It's a guide for today's effort, not a medical measure.</p></div>`;
 }
+
 /* ---------- course-aware race predictions (elevation) ---------- */
 const FT=3.28084,sgnT=sec=>(sec>=0?'+':'−')+fmtT(Math.abs(sec));
 function parseGPX(t){
@@ -649,19 +689,19 @@ function parseGPX(t){
   if(P.some(q=>isNaN(q[1])))throw new Error('This GPX file has no elevation data');
   const step=200,n=Math.max(2,Math.floor(d/step)),el=[];let j=0;
   for(let k=0;k<=n;k++){const t=k*step;while(j<P.length-2&&P[j+1][0]<t)j++;const a=P[j],b=P[j+1],f=b[0]>a[0]?Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0]))):0;el.push(a[1]+(b[1]-a[1])*f)}
-  const sm=el.map((v,i)=>{const a=el[Math.max(0,i-1)],c=el[Math.min(n,i+1)];return(a+v+c)/3});   // light smoothing to remove GPS noise
+  const sm=el.map((v,i)=>{const a=el[Math.max(0,i-1)],c=el[Math.min(n,i+1)];return(a+v+c)/3});
   let gain=0,loss=0;for(let i=0;i<n;i++){const df=sm[i+1]-sm[i];if(df>0)gain+=df;else loss-=df}
   return{distM:Math.round(d),step,elev:sm.map(v=>Math.round(v*10)/10),gainM:Math.round(gain),lossM:Math.round(loss),gpx:true};
 }
-function gradesOf(c,distKm){ // per-step gradients from a GPX profile, or a synthetic rolling profile from total gain
+function gradesOf(c,distKm){
   if(c.elev){const g=[];for(let i=0;i<c.elev.length-1;i++)g.push((c.elev[i+1]-c.elev[i])/c.step);return{g,step:c.step,scale:c.distM/((c.elev.length-1)*c.step)}}
   const D=distKm*1000,step=200,n=Math.max(4,Math.round(D/step)),g=[];
-  for(let i=0;i<n;i++){const ph=Math.floor(i/10)%4;g.push(ph===0?1:ph===2?-1:0)}   // 2 km blocks: up, flat, down, flat
+  for(let i=0;i<n;i++){const ph=Math.floor(i/10)%4;g.push(ph===0?1:ph===2?-1:0)}
   const real=g.reduce((a,x)=>a+(x>0?x*(D/n):0),0)||1,up=c.gainM/real;
   return{g:g.map(x=>x*up),step:D/n,scale:1};
 }
-function minetti(g){g=Math.max(-.3,Math.min(.3,g));return 155.4*g**5-30.4*g**4-43.3*g**3+46.3*g**2+19.5*g+3.6}   // energy cost of running (J/kg/m)
-const runGradeF=g=>{const f=minetti(g)/3.6;return g<0?1-0.5*(1-f):f};      // only half the downhill benefit (braking, quad fatigue)
+function minetti(g){g=Math.max(-.3,Math.min(.3,g));return 155.4*g**5-30.4*g**4-43.3*g**3+46.3*g**2+19.5*g+3.6}
+const runGradeF=g=>{const f=minetti(g)/3.6;return g<0?1-0.5*(1-f):f};
 function runCourse(distKm,flatSecPerKm,c){
   const {g,step,scale}=gradesOf(c,distKm);let T=0;g.forEach(gr=>{T+=step/1000*flatSecPerKm*runGradeF(gr)});return T*scale;
 }
@@ -670,7 +710,7 @@ function bikeCourse(P,massKg,distKm,c){
   const spd=(Pw,gr)=>{const sn=gr/Math.sqrt(1+gr*gr);let lo=0.3,hi=30;for(let i=0;i<50;i++){const v=(lo+hi)/2,f=.5*rho*cda*v**3+massKg*G*v*(crr+sn)-Pw*eff;if(f>0)hi=v;else lo=v}return lo};
   const sim=k=>{let T=0,E=0;g.forEach(gr=>{let Pw=gr<-0.02?0:k*P,v=spd(Pw,gr);if(v>VMAX){v=VMAX;Pw=0}const t=step/v;T+=t;E+=Pw*t});return{T:T*scale,avg:E/T}};
   let r=sim(1);
-  if(r.avg<P){let lo=1,hi=1.5;for(let i=0;i<30;i++){const k=(lo+hi)/2;if(sim(k).avg<P)lo=k;else hi=k}r=sim((lo+hi)/2)}   // ride harder uphill so average power (with coasting) matches the target
+  if(r.avg<P){let lo=1,hi=1.5;for(let i=0;i<30;i++){const k=(lo+hi)/2;if(sim(k).avg<P)lo=k;else hi=k}r=sim((lo+hi)/2)}
   return r.T;
 }
 function predictRace(r){
@@ -689,13 +729,7 @@ function predictRace(r){
   const rkm=co.run&&co.run.distM?co.run.distM/1000:km,flat=runSecs(rkm),tm=co.run?runCourse(rkm,flat/rkm,co.run):flat;
   return{t:fmtT(tm),adj:co.run?`course effect vs flat: ${sgnT(tm-flat)}`:''};
 }
-function courseSummary(g){
-  const c=g.course;if(!c||(!c.bike&&!c.run))return 'No course profile – predictions assume a flat course';
-  const f=(l,x)=>x?`${l} ${Math.round(x.gainM*FT).toLocaleString()} ft gain${x.gpx?' (GPX)':''}`:'';
-  return '🏔 '+[f('bike',c.bike),f('run',c.run)].filter(Boolean).join(' · ');
-}
 let crId=null,crTmp={};
-function crLeg(leg){return crTmp[leg]}
 function crShow(){
   const g=goals.find(x=>x.id===crId);if(!g)return;
   const tri=DIST[g.dist]&&DIST[g.dist].type==='tri';
@@ -726,7 +760,8 @@ function crSave(){
   if(out.bike||out.run)g.course=out;else delete g.course;
   store.set('tp_goals',goals);$('#dlgCourse').close();renderGoals();renderDash();
 }
-/* ---------- race results (entered after the race) ---------- */
+
+/* ---------- race results ---------- */
 const isTri=d=>['sprint','olympic','70.3','ironman'].includes(d);
 const parseHMS=v=>{v=String(v).trim();if(/^\d+$/.test(v))return +v*60;const m=v.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);if(!m)return null;
   const a=+m[1],b=+m[2],c=m[3]===undefined?null:+m[3];if(b>59||(c!==null&&c>59))return null;return c===null?a*60+b:a*3600+b*60+c};
@@ -759,7 +794,8 @@ function resultHtml(g){
   const legs=isTri(g.dist)?RS_LEGS.filter(k=>r[k]!==undefined).map(k=>cell(RS_LBL[k],r[k])).join(''):'';
   return `<div class="rsg" style="margin-top:10px">${legs}${cell('Total',r.total,1)}</div>`;
 }
-/* ---------- race readiness (per upcoming race goal) ---------- */
+
+/* ---------- race readiness ---------- */
 const RR={sprint:{ctl:35,h:5,lb:60,lr:40,p:'Sprint triathlon'},olympic:{ctl:50,h:7,lb:90,lr:60,p:'Olympic triathlon'},'70.3':{ctl:65,h:10,lb:150,lr:90,p:'70.3 triathlon'},ironman:{ctl:85,h:14,lb:210,lr:120,p:'140.6 triathlon'},
  '5k':{ctl:30,h:4,lr:45,p:'5k'},'10k':{ctl:38,h:5,lr:60,p:'10k'},half:{ctl:48,h:6,lr:90,p:'Half marathon'},marathon:{ctl:60,h:8,lr:135,p:'Marathon'},'50k':{ctl:65,h:9,lr:150,p:'50k'},'100k':{ctl:75,h:11,lr:150,p:'100k'}};
 const rrCol=v=>v>=85?'#34d399':v>=70?'#86efac':v>=50?'#fbbf24':'#fb7185';
@@ -767,7 +803,7 @@ function raceReady(r){
   const t=RR[r.dist];if(!t)return null;
   const now=new Date(),mid=new Date(now.getFullYear(),now.getMonth(),now.getDate()),rd=pd(r.start),days=Math.round((rd-mid)/864e5);
   if(days<0)return null;
-  const weeks=Math.ceil(days/7),tri=DIST[r.dist].type==='tri',comps=[],cl=x=>Math.max(0,Math.min(100,x));
+  const weeks=Math.ceil(days/7),comps=[],cl=x=>Math.max(0,Math.min(100,x));
   if(ST.ctl!=null){const tw=Math.max(0,Math.min(10,weeks-DIST[r.dist].taper)),ramp=Math.max(1,Math.min(4,ST.ramp!=null?ST.ramp:2.5)),proj=ST.ctl+tw*ramp;
     comps.push({n:'Fitness (CTL)',w:1,s:cl(proj/t.ctl*100),d:`now ${ST.ctl.toFixed(0)} → ~${proj.toFixed(0)} by race day (needs about ${t.ctl})`})}
   if(days<=14&&ST.form!=null){const f=ST.form,s2=f>=5?(f<=25?100:cl(100-(f-25)*3)):cl(100-(5-f)*5);comps.forEach(c=>c.w*=.8);comps.push({n:'Freshness (form)',w:.2,s:s2,d:`form ${f>0?'+':''}${f.toFixed(0)} (aim for about +5 to +20 on race day)`})}
@@ -792,34 +828,34 @@ function raceReadyHtml(g){
    <div class="small" style="margin-top:8px">${x.score>=85?"✔ You're in great shape for this race – protect it with a proper taper.":`Biggest gap: <b>${x.gap.n}</b>.`}</div>
    <p class="small muted" style="margin:6px 0 0">Compares your current fitness (CTL) from intervals.icu, projected forward to race day at your recent ramp rate, with what this distance typically needs. Within 2 weeks of the race it also checks freshness (form). The projected finish uses your current FTP, run pace and swim CSS (plus course data, if added). A guide, not a guarantee.</p></div></div>`;
 }
-function fitTrend(){
-  const s=(data.well||[]).filter(w=>w.ctl!=null&&w.atl!=null).sort((a,b)=>a.id<b.id?-1:1).slice(-45).map(w=>({d:String(w.id),ctl:w.ctl,atl:w.atl})),n=s.length;
-  if(n<2)return `<div class="card"><h2>Fitness, fatigue and form</h2><p class="muted small" style="margin:0">No fitness data synced from intervals.icu yet.</p></div>`;
-  const W=640,H=340,L=34,R=12,sx=(W-L-R)/(n-1),x=i=>L+i*sx,f=s.map(p=>p.ctl-p.atl);
-  const rng=(a,lo0,hi0)=>{let lo=Math.floor(Math.min(...a,lo0)/10)*10,hi=Math.ceil(Math.max(...a,hi0)/10)*10;if(hi==lo)hi+=10;return[lo,hi]};
-  const [l1,h1]=rng(s.flatMap(p=>[p.ctl,p.atl]),1e9,-1e9),[l2,h2]=rng(f,0,0);
-  const T1=12,H1=170,T2=222,H2=90,y=(v,t,h,lo,hi)=>(t+h-(v-lo)/(hi-lo)*h).toFixed(1);
-  const path=(a,t,h,lo,hi)=>a.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(v,t,h,lo,hi)).join('');
-  const grid=(t,h,lo,hi,ticks)=>ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v,t,h,lo,hi)}" y2="${y(v,t,h,lo,hi)}" stroke="#27325a" ${v==0&&lo<0?'stroke-dasharray="4 3" stroke-width="1.5"':''}/><text x="${L-6}" y="${+y(v,t,h,lo,hi)+4}" fill="#8b97c4" font-size="11" text-anchor="end">${v}</text>`).join('');
-  const dl=(i,a)=>`<text x="${x(i)}" y="${H-6}" fill="#8b97c4" font-size="11" text-anchor="${a}">${esc(s[i].d.slice(5))}</text>`;
-  const last=s[n-1],lf=Math.round(last.ctl-last.atl);
-  const hit=s.map((p,i)=>`<rect x="${(x(i)-sx/2).toFixed(1)}" y="${T1}" width="${sx.toFixed(1)}" height="${T2+H2-T1}" fill="transparent"><title>${esc(p.d)}: fitness ${Math.round(p.ctl)}, fatigue ${Math.round(p.atl)}, form ${Math.round(p.ctl-p.atl)}</title></rect>`).join('');
-  const lg=(c,t)=>`<span class="lg"><i style="background:${c}"></i>${t}</span>`;
-  return `<div class="card"><h2>Fitness, fatigue and form · last ${n} days</h2><div style="margin-bottom:6px">${lg('#38bdf8','Fitness (CTL) '+Math.round(last.ctl))}${lg('#fb7185','Fatigue (ATL) '+Math.round(last.atl))}${lg('#a78bfa','Form (TSB) '+(lf>0?'+':'')+lf)}</div>
-  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fitness, fatigue and form over the last ${n} days" style="width:100%;height:auto;display:block">
-  ${grid(T1,H1,l1,h1,[l1,Math.round((l1+h1)/20)*10,h1])}${grid(T2,H2,l2,h2,[...new Set([l2,0,h2])])}
-  <path d="${path(s.map(p=>p.ctl),T1,H1,l1,h1)}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="${path(s.map(p=>p.atl),T1,H1,l1,h1)}" fill="none" stroke="#fb7185" stroke-width="2" stroke-dasharray="6 3" stroke-linejoin="round"/>
-  <path d="${path(f,T2,H2,l2,h2)}" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linejoin="round"/>
-  ${dl(0,'start')}${dl(Math.floor((n-1)/2),'middle')}${dl(n-1,'end')}${hit}</svg>
-  <p class="small muted" style="margin:6px 0 0">Form is fitness minus fatigue. Below zero you are carrying fatigue, above zero you are fresh. Hover a day for its values.</p></div>`;
+function nextRaceStrip(){
+  const t0=new Date(),mid=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()).getTime();
+  const up=goals.filter(g=>g.type==='race'&&pd(g.start).getTime()>=mid).sort((a,b)=>a.start<b.start?-1:1);
+  if(!up.length)return '';
+  const a=up.find(g=>g.prio==='A')||up[0];
+  const days=Math.ceil((pd(a.start).getTime()-mid)/864e5);
+  const pr=predictRace(a),rr=ST?raceReady(a):null;
+  const col=rr&&rr.score!=null?rrCol(rr.score):'var(--acc)';
+  return `<div class="due" style="justify-content:space-between">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span class="tag r">${a.prio==='A'?'NEXT A-RACE':'NEXT RACE'}</span>
+      <div><b>${esc(a.name)}</b> <span class="small muted">(${DIST[a.dist]?DIST[a.dist].n:esc(a.dist)} · ${esc(fmtD(a.start))})</span></div>
+      <span class="small"><b>${days}</b> day${days===1?'':'s'} out</span>
+      ${pr?`<span class="small muted">Est. finish <b style="color:var(--tx)">${esc(pr.t)}</b></span>`:''}
+      ${rr&&rr.score!=null?`<span class="tag" style="background:${col}22;color:${col}">Readiness ${rr.score} · ${rr.label}</span>`:''}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn alt sm" onclick="showTab('fueling')">Fueling</button>
+      <button class="btn alt sm" onclick="showTab('goals')">Goals</button>
+    </div>
+  </div>`;
 }
 function renderDash(){
   const el=$('#dash');
   if(!ST){el.innerHTML=`<div class="card"><h2>Welcome to TriPulse</h2><p class="muted">Connect your intervals.icu account to analyze your last 4 weeks of training and build a data-driven triathlon plan.</p><button class="btn" onclick="$('#dlg').showModal()">Connect intervals.icu</button> <button class="btn alt" onclick="demoData()">Try demo data</button></div>`;return}
   const k=(l,v,s)=>`<div class="kpi"><span>${l}</span><b>${v}</b><em class="muted">${s||''}</em></div>`;
   const tr=ST.trend;
-  el.innerHTML=`${readyBlock()}
+  el.innerHTML=`${nextRaceStrip()}${readyBlock()}
   <div class="grid kpis" style="margin-bottom:18px">
     ${k('Avg weekly hours',ST.avgH.toFixed(1)+'h','last 4 weeks')}
     ${k('Avg weekly load',Math.round(ST.avgL),'training load')}
@@ -846,27 +882,27 @@ function chart(){
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${g}</svg><div class="small muted">${[...SPORTS,'other'].map(s=>`<span class="dot" style="background:${COL[s]}"></span>${s} `).join('&nbsp;')}</div>`;
 }
 
-/* ---------- weekly hours: 4 weeks, or one calendar year (this year + up to 3 previous) ---------- */
+/* ---------- weekly hours ---------- */
 const ZERO=()=>({swim:{s:0,m:0,l:0,n:0},bike:{s:0,m:0,l:0,n:0},run:{s:0,m:0,l:0,n:0},other:{s:0,m:0,l:0,n:0}});
 const curYear=()=>new Date().getFullYear(),MI=1609.344;
 let hrsView=store.get('tp_hrsview','4w'),yrs=store.get('tp_yrs',{}),yrBusy={},yrErr={},probed=false;
-{const o=store.get('tp_ytd',null);if(o&&o.year&&!yrs[o.year])yrs[o.year]=o} // carry over the earlier single-year cache
+{const o=store.get('tp_ytd',null);if(o&&o.year&&!yrs[o.year])yrs[o.year]=o}
 const yearEnd=y=>y===curYear()?monday(new Date()):monday(new Date(y,11,31));
 function aggYtd(acts,y){
   const wk={};for(let d=monday(new Date(y,0,1)),end=yearEnd(y);d<=end;d=addDays(d,7))wk[ymd(d)]=Object.assign({start:ymd(d)},ZERO());
   acts.forEach(a=>{const d=pd(a.start_date_local);if(d.getFullYear()!==y)return;const w=wk[ymd(monday(d))];if(!w)return;const x=w[sportOf(a.type)];x.s+=a.moving_time||0;x.m+=a.distance||0;x.l+=a.icu_training_load||0;x.n++});
   return Object.values(wk).sort((a,b)=>a.start<b.start?-1:1);
 }
-function demoYear(y){ // demo only: made-up weekly totals (none for the oldest year), with the real demo weeks on the end of this year
+function demoYear(y){
   const c=curYear(),real=aggYtd(y===c?data.acts:[],y);if(y<=c-3)return real;
   return real.map((w,i)=>{if(w.swim.s+w.bike.s+w.run.s>0)return w;const h=(4.5+(c-y===0?0:-.4*(c-y))+3*Math.sin(i/6+y)-(i%4===3?1.5:0))*3600,o=Object.assign({start:w.start},ZERO());
     [['swim',.2,2.4,45,2],['bike',.45,27,60,2],['run',.35,10.5,65,3]].forEach(([k,f,v,ld,n])=>{o[k]={s:h*f,m:h*f/3600*v*1000,l:h*f/3600*ld,n}});return o});
 }
-const yrFresh=y=>{const d=yrs[y];if(!d)return false;return y===curYear()?Date.now()-d.at<6*36e5:d.at>new Date(y+1,0,1).getTime()}; // a finished year only needs fetching once
+const yrFresh=y=>{const d=yrs[y];if(!d)return false;return y===curYear()?Date.now()-d.at<6*36e5:d.at>new Date(y+1,0,1).getTime()};
 const yrSecs=y=>yrs[y]?yrs[y].weeks.reduce((a,w)=>a+w.swim.s+w.bike.s+w.run.s+w.other.s,0):0;
 const yrList=()=>{const c=curYear();return [c-3,c-2,c-1,c].filter(y=>y===c||yrSecs(y)>0)};
 function viewYear(){if(hrsView==='4w')return null;const c=curYear();let y=hrsView==='year'?c:+hrsView;if(!(y>=c-3&&y<=c))y=c;return y}
-const yrAvg=y=>{const c=curYear(),days=y===c?Math.floor((new Date(c,new Date().getMonth(),new Date().getDate())-new Date(c,0,1))/864e5)+1:Math.round((new Date(y+1,0,1)-new Date(y,0,1))/864e5);return yrSecs(y)/3600/(days/7)}; // hours per calendar week
+const yrAvg=y=>{const c=curYear(),days=y===c?Math.floor((new Date(c,new Date().getMonth(),new Date().getDate())-new Date(c,0,1))/864e5)+1:Math.round((new Date(y+1,0,1)-new Date(y,0,1))/864e5);return yrSecs(y)/3600/(days/7)};
 async function loadYear(y,force,quiet){
   if(yrBusy[y]||!data||(!force&&yrFresh(y)))return;yrBusy[y]=true;delete yrErr[y];if(!quiet)renderDash();
   try{
@@ -875,7 +911,7 @@ async function loadYear(y,force,quiet){
   }catch(e){yrErr[y]=e.message||'request failed'}
   yrBusy[y]=false;renderDash();
 }
-async function probeYears(){probed=true;const c=curYear();for(const y of [c-1,c-2,c-3])if(!yrFresh(y))await loadYear(y,false,true)} // finds which earlier years have activities
+async function probeYears(){probed=true;const c=curYear();for(const y of [c-1,c-2,c-3])if(!yrFresh(y))await loadYear(y,false,true)}
 function setHrsView(k){hrsView=String(k);store.set('tp_hrsview',hrsView);if(k!=='4w')delete yrErr[+k];renderDash()}
 function hoursToggle(){
   if(data&&!probed)setTimeout(probeYears,0);
@@ -909,6 +945,7 @@ function hoursCards(){
       ${all.map(sp=>`<tr><td><span class="dot" style="background:${COL[sp]}"></span>${sp[0].toUpperCase()+sp.slice(1)}</td><td>${tot[sp].n}</td><td>${hrs(tot[sp].s)}</td><td>${(tot[sp].m/MI).toFixed(1)} mi</td><td>${Math.round(tot[sp].l)}</td></tr>`).join('')}</table>
       <p class="small muted" style="margin-bottom:0">${hrs(yrSecs(y))}h total · average ${yrAvg(y).toFixed(1)}h per week${yrBusy[y]?' · refreshing…':` · updated ${esc(new Date(d.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))} · <a href="#" onclick="loadYear(${y},true);return false">Refresh</a>`}</p></div>`;
 }
+
 /* ---------- goals ---------- */
 const DIST={
  sprint:{n:'Sprint tri',type:'tri',cap:8,taper:1,rec:1},olympic:{n:'Olympic tri',type:'tri',cap:10,taper:1,rec:1},'70.3':{n:'70.3',type:'tri',cap:14,taper:2,rec:1},ironman:{n:'Ironman',type:'tri',cap:18,taper:3,rec:2},
@@ -944,7 +981,7 @@ function editGoal(id){
 $('#cancelGoal').onclick=resetGoalForm;
 $('#addGoal').onclick=()=>{
   const type=$('#g_type').value,name=$('#g_name').value.trim(),start=$('#g_start').value;let end=$('#g_end').value;const err=$('#g_err');
-  if(type==='race'){ // races have just a race date; keep the length of an older multi-day race
+  if(type==='race'){
     const o=editGoalId&&goals.find(x=>x.id===editGoalId),dur=o&&o.type==='race'&&o.end?Math.round((pd(o.end)-pd(o.start))/864e5):0;
     end=start?ymd(addDays(pd(start),dur)):'';
   }
@@ -952,7 +989,7 @@ $('#addGoal').onclick=()=>{
   if(type==='fitness'?pd(end)<=pd(start):pd(end)<pd(start)){err.textContent='End date must be after the start date.';return}
   const old=editGoalId?goals.find(x=>x.id===editGoalId):null,g=old||{id:Date.now(),type,name,start,end};
   if(type==='race'){
-    const nd=$('#g_dist').value;if(old&&old.dist!==nd)delete g.course; // a saved course profile only fits the old distance
+    const nd=$('#g_dist').value;if(old&&old.dist!==nd)delete g.course;
     Object.assign(g,{name,start,end,dist:nd,prio:$('#g_prio').value});
   }else{
     const metric=$('#g_metric').value,target=parseTarget(metric,$('#g_target').value);
@@ -975,27 +1012,225 @@ function renderGoals(){
     if(g.type==='race'){const d=Math.ceil((s-now)/864e5);body=`<div class="small muted">${esc(fmtD(g.start))}${g.end!==g.start?' → '+esc(fmtD(g.end)):''}</div><div class="small">${d>=0?`<b>${d}</b> days to go`:'Completed'}</div>${resultHtml(g)}${raceReadyHtml(g)}`}
     else{const cur=curMetric(g.metric),pct=cur!=null?Math.min(100,g.metric==='runpace'?g.target/cur*100:cur/g.target*100):0,tp=Math.min(100,Math.max(0,(now-s)/(e-s)*100));
       body=`<div class="small muted">${esc(fmtD(g.start))} → ${esc(fmtD(g.end))}</div><div class="small">${METRIC[g.metric]}: <b>${cur!=null?fmtM(g.metric,cur):'—'}</b> / ${fmtM(g.metric,g.target)} (${pct.toFixed(0)}%) · time elapsed ${tp.toFixed(0)}% ${cur!=null&&pct>=tp-5?'<span style="color:var(--ok)">✔ on track</span>':'<span style="color:var(--bad)">behind pace</span>'}</div><div class="bar"><div style="width:${pct}%"></div></div>`}
-    return `<div class="goal"><h3>${g.type==='race'?'<span class="tag r">RACE '+g.prio+'</span>'+(DIST[g.dist]?DIST[g.dist].n:esc(g.dist)):'<span class="tag">FITNESS</span>'} ${esc(g.name)}<span class="sp"></span>${resBtn}<button class="btn alt sm" onclick="editGoal(${g.id})">Edit</button> <button class="btn alt sm" onclick="delGoal(${g.id})">Delete</button></h3>${body}</div>`};
+    return `<div class="goal"><h3>${g.type==='race'?'<span class="tag r">RACE '+g.prio+'</span>'+(DIST[g.dist]?DIST[g.dist].n:esc(g.dist)):'<span class="tag">FITNESS</span>'} ${esc(g.name)}<span class="sp"></span>${resBtn}<button class="btn alt sm" onclick="openCourse(${g.id})">🏔 Course</button> <button class="btn alt sm" onclick="editGoal(${g.id})">Edit</button> <button class="btn alt sm" onclick="delGoal(${g.id})">Delete</button></h3>${body}</div>`};
   const isDone=g=>g.type==='race'?Math.ceil((pd(g.start).getTime()-Date.now())/864e5)<0:Date.now()>=addDays(pd(g.end),1).getTime();
   const hay=g=>{const dt=pd(g.start),lbl=g.type==='race'?[DIST[g.dist]?DIST[g.dist].n:g.dist,g.dist,isTri(g.dist)?'triathlon':'run running','race','priority '+g.prio,g.prio+' race',isDone(g)?'completed past done':'upcoming']:['fitness','goal',METRIC[g.metric]||'',g.metric||'',isDone(g)?'completed past done':'active in progress'];
     return [g.name,...lbl,g.start,fmtD(g.start),dt.toLocaleDateString(undefined,{month:'long',year:'numeric'}),dt.toLocaleDateString(undefined,{weekday:'long'})].join(' ').toLowerCase().replace(/[^a-z0-9.]+/g,' ')};
   const raw=($('#g_search').value||'').trim(),terms=raw.toLowerCase().split(/\s+/).map(t=>t.replace(/[^a-z0-9.]/g,'')).filter(Boolean);
-  const list=terms.length?goals.filter(g=>{const h=' '+hay(g);return terms.every(t=>h.includes(' '+t))}):[...goals]; // each word must start a word in the goal's text
+  const list=terms.length?goals.filter(g=>{const h=' '+hay(g);return terms.every(t=>h.includes(' '+t))}):[...goals];
   if(!list.length){el.innerHTML=`<div class="card muted">No goals match “${esc(raw)}”.</div>`;return}
   const act=list.filter(g=>!isDone(g)).sort((a,b)=>a.start<b.start?-1:1),fin=list.filter(isDone).sort((a,b)=>a.end<b.end?1:-1);
-  el.innerHTML=(terms.length?`<div class="small muted" style="margin-bottom:8px">Showing ${list.length} of ${goals.length}</div>`:'')+act.map(card).join('')+(fin.length?(terms.length   // while searching, matching completed goals are always shown
+  el.innerHTML=(terms.length?`<div class="small muted" style="margin-bottom:8px">Showing ${list.length} of ${goals.length}</div>`:'')+act.map(card).join('')+(fin.length?(terms.length
     ?`<div class="small muted" style="font-weight:700;letter-spacing:.04em;margin:18px 0 8px">COMPLETED GOALS · ${fin.length}</div>`+fin.map(card).join('')
     :`<div class="small muted" style="margin:18px 0 8px"><button class="dtog" aria-expanded="${!doneCollapsed}" onclick="toggleDone()"><span aria-hidden="true">${doneCollapsed?'▸':'▾'}</span>COMPLETED GOALS · ${fin.length}</button></div>`+(doneCollapsed?'':fin.map(card).join(''))):'');
 }
 function delGoal(id){if(editGoalId===id)resetGoalForm();goals=goals.filter(g=>g.id!==id);store.set('tp_goals',goals);renderGoals()}
 
 function showTab(id){$$('nav button').forEach(x=>x.classList.toggle('on',x.dataset.t===id));$$('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
+function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove('on'),2600)}
+function copyText(txt,msg){
+  const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';
+  document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast(msg||'Copied to clipboard!')}catch(e){toast('Copy failed')}
+  document.body.removeChild(ta);
+}
 
-/* ---------- cloud sync: Firebase (Auth + Firestore) ---------- */
-// To bake your Firebase config into this file (so every computer just signs in), paste the object here, e.g.
-// const FIREBASE_CONFIG={apiKey:"...",authDomain:"your-app.firebaseapp.com",projectId:"your-app",appId:"..."};
+/* ---------- Item 3: 80/20 Training Plan & Workout Builder ---------- */
+let planCfg=store.get('tp_plan',{phase:'Build',targetH:10.5});
+function setPlanCfg(k,v){planCfg[k]=k==='targetH'?Math.max(4,Math.min(18,parseFloat(v)||10)):v;store.set('tp_plan',planCfg);renderPlan()}
+function buildWeek(phase,targetH){
+  const mult={Base:.9,Build:1,Peak:1.15,Taper:.65,Recover:.72}[phase]||1;
+  const h=+(targetH*mult).toFixed(1);
+  const satBike=Math.min(210,Math.max(75,Math.round(h*17/5)*5)); // cap 3h30m (210 min)
+  const sunRun=Math.min(150,Math.max(40,Math.round(h*11/5)*5));  // cap 2h30m (150 min)
+  const wkMin=Math.min(75,Math.round(h*6.5/5)*5);               // 75-min weekday cap
+  const swimT=Math.min(60,Math.max(40,Math.round(h*4.5/5)*5));
+  const easyBike=Math.min(75,Math.max(45,Math.round(wkMin*0.95/5)*5));
+  const qRun=Math.min(75,Math.max(35,Math.round(wkMin*0.85/5)*5));
+  const strMin=phase==='Taper'?20:25;
+  const hard=phase==='Peak'||phase==='Build';
+  const days=[
+    {d:'Monday',items:[
+      {sp:'other',t:'Rest Day',min:0,easy:true,summary:'Full recovery – mobility & sleep focus',blocks:[['Focus','Off legs completely. Light hip/shoulder mobility if desired.']],syntax:''}
+    ]},
+    {d:'Tuesday',items:[
+      {sp:'swim',t:'25-yd Pool Swim (Tech + Aerobic)',min:swimT,easy:true,summary:'Pull buoy, paddles & fins drills',blocks:[['Warm-up','300 yd easy swim + 4×50 yd drill/swim (catch-up, fingertip drag)'],['Main set',`${Math.round(swimT*22/100)*100} yd steady Z2 w/ pull buoy & paddles (short 15s rest per 100)`],['Cool-down','200 yd easy backstroke/free w/ fins']],syntax:`Swim ${swimT}m\n- 300yd easy Z1-Z2\n- 4x50yd drill/swim\n- ${Math.round(swimT*22/100)*100}yd Z2 pull buoy + paddles\n- 200yd easy cool-down w/ fins`},
+      {sp:'strength',t:'Core & Stability',min:strMin,easy:true,summary:'No floor planks – standing/band focus',blocks:[['Warm-up','5m dynamic hips & thoracic rotations'],['Main set','3× rounds: Pallof press 12/side, single-leg RDL 10/side, bird-dogs 10/side, dead bugs 12/side'],['Cool-down','3m diaphragmatic breathing']],syntax:`Strength ${strMin}m\n- 3x Pallof press, single-leg RDL, bird-dogs, dead bugs (no floor planks)`}
+    ]},
+    {d:'Wednesday',items:[
+      {sp:'bike',t:hard?'Bike Threshold / Sweet Spot':'Bike Aerobic Base',min:easyBike,easy:!hard,summary:hard?'Sweet spot intervals @ 88–92% FTP':'Steady Z2 cadence 85–95 rpm',blocks:[['Warm-up','15m easy Z1–Z2 ramp'],['Main set',hard?`3×${Math.max(8,Math.round((easyBike-30)/3))}m @ 88–92% FTP (3m Z1 recovery)`:`${easyBike-25}m steady Z2 aerobic @ 65–72% FTP`],['Cool-down','10m easy spin Z1']],syntax:hard?`Warmup\n- 15m 55-70%\n\nMain Set 3x\n- ${Math.max(8,Math.round((easyBike-30)/3))}m 88-92%\n- 3m 50%\n\nCooldown\n- 10m 50%`:`Warmup\n- 10m 55%\n\nMain Set\n- ${easyBike-25}m 65-72%\n\nCooldown\n- 10m 50%`}
+    ]},
+    {d:'Thursday',items:[
+      {sp:'run',t:hard?'Run Cruise Intervals':'Easy Aerobic Run',min:qRun,easy:!hard,summary:hard?'Threshold reps @ CSS-derived pace':'Conversational Z2 run',blocks:[['Warm-up','12m easy Z2 + 4×20s strides'],['Main set',hard?`4×6m @ threshold pace (2m easy jog)`:`${Math.max(20,qRun-20)}m easy Z2`],['Cool-down','8m easy jog Z1']],syntax:hard?`Warmup\n- 12m Z2\n\nMain Set 4x\n- 6m 98-102% Pace\n- 2m Z1\n\nCooldown\n- 8m Z1`:`Run ${qRun}m Z2 easy aerobic`},
+      {sp:'strength',t:'Runner Prehab & Core',min:20,easy:true,summary:'Standing/band core (no floor planks)',blocks:[['Main set','3× rounds: band walks 15/side, calf raises 15, split squats 10/side, standing woodchoppers 12/side']],syntax:'Strength 20m\n- Band walks, calf raises, split squats, woodchoppers'}
+    ]},
+    {d:'Friday',items:[
+      {sp:'swim',t:'25-yd Pool Swim (CSS Pace)',min:Math.max(35,swimT-5),easy:false,summary:'CSS threshold reps w/ paddles & fins',blocks:[['Warm-up','300 yd easy + 4×50 yd kick w/ fins'],['Main set',`${phase==='Taper'?'4':'6'}×100 yd @ CSS pace (20s rest) + 400 yd easy pull`],['Cool-down','150 yd easy choice']],syntax:`Swim ${Math.max(35,swimT-5)}m\n- 300yd easy\n- 4x50yd fins kick\n- ${phase==='Taper'?'4':'6'}x100yd @ CSS 20s rest\n- 400yd pull\n- 150yd easy`}
+    ]},
+    {d:'Saturday',items:[
+      {sp:'bike',t:'Long Endurance Ride',min:satBike,easy:true,summary:`Fuel ${Math.round(satBike/60*80)} g carbs total · Z2 aerobic`,blocks:[['Warm-up','20m easy Z1–Z2 build'],['Main set',`${satBike-35}m steady Z2 (aero position practice every 20m, sip every 15m)`],['Cool-down','15m easy spin Z1']],syntax:`Ride ${satBike}m\n- 20m 55-65%\n- ${satBike-35}m 65-73%\n- 15m 50%`}
+    ]},
+    {d:'Sunday',items:[
+      {sp:'run',t:'Long Endurance Run',min:sunRun,easy:true,summary:'Easy Z2 endurance – practice race fueling',blocks:[['Warm-up','10m easy Z1–Z2'],['Main set',`${sunRun-20}m steady Z2 (take gel/water every 30–35m)`],['Cool-down','10m easy jog/walk']],syntax:`Run ${sunRun}m\n- 10m Z1-Z2\n- ${sunRun-20}m Z2\n- 10m Z1`}
+    ]}
+  ];
+  return days;
+}
+async function pushWorkoutToIntervals(idxDay,idxItem){
+  const days=buildWeek(planCfg.phase,planCfg.targetH),w=days[idxDay].items[idxItem];
+  if(!data||data.demo||!cfg.id||!cfg.key){
+    toast('Demo mode: connect intervals.icu to push "' + w.t + '"');
+    return;
+  }
+  const mon=monday(new Date()),dt=ymd(addDays(mon,idxDay))+'T07:00:00';
+  const cat=w.sp==='swim'?'Swim':w.sp==='bike'?'Ride':w.sp==='run'?'Run':'WeightTraining';
+  try{
+    await api(`/athlete/${cfg.id}/events`,{method:'POST',body:JSON.stringify({category:'WORKOUT',start_date_local:dt,name:w.t,type:cat,description:w.syntax||w.summary,moving_time:w.min*60})});
+    toast(`Pushed "${w.t}" to intervals.icu!`);
+  }catch(e){toast('Push failed: '+e.message)}
+}
+function renderPlan(){
+  const el=$('#plan');if(!el)return;
+  const days=buildWeek(planCfg.phase,planCfg.targetH);
+  let totMin=0,easyMin=0,bySp={swim:0,bike:0,run:0,strength:0,other:0};
+  days.forEach(d=>d.items.forEach(w=>{totMin+=w.min;if(w.easy)easyMin+=w.min;bySp[w.sp]=(bySp[w.sp]||0)+w.min}));
+  const totH=(totMin/60).toFixed(1),easyPct=totMin?Math.round(easyMin/totMin*100):100;
+  el.innerHTML=`<div class="card">
+    <h2>📅 80/20 Weekly Training Plan &amp; Workout Builder</h2>
+    <div class="form">
+      <div><label>Training phase</label><select onchange="setPlanCfg('phase',this.value)">
+        ${['Base','Build','Peak','Taper','Recover'].map(p=>`<option ${planCfg.phase===p?'selected':''}>${p}</option>`).join('')}
+      </select></div>
+      <div><label>Target weekly hours (baseline)</label><input type="number" min="4" max="18" step="0.5" value="${planCfg.targetH}" onchange="setPlanCfg('targetH',this.value)"></div>
+    </div>
+    <div class="tot" style="margin-top:14px">
+      <span><b>${totH}h</b> planned</span>
+      <span><span class="dot" style="background:var(--swim)"></span>Swim ${(bySp.swim/60).toFixed(1)}h</span>
+      <span><span class="dot" style="background:var(--bike)"></span>Bike ${(bySp.bike/60).toFixed(1)}h</span>
+      <span><span class="dot" style="background:var(--run)"></span>Run ${(bySp.run/60).toFixed(1)}h</span>
+      <span><span class="dot" style="background:var(--oth)"></span>Strength ${(bySp.strength/60).toFixed(1)}h</span>
+    </div>
+    <div class="small muted">80/20 Intensity Split: <b style="color:var(--ok)">${easyPct}% easy (Z1–Z2)</b> · <b>${100-easyPct}% moderate/hard</b></div>
+    <div class="bar"><div style="width:${easyPct}%;background:var(--ok)"></div></div>
+    <p class="small muted" style="margin:8px 0 0">Guardrails active: Monday rest day · Tue/Fri 25-yd pool swims · 75-min weekday cap · Sat bike cap 3h30m · Sun run cap 2h30m · Core/strength without floor planks.</p>
+  </div>
+  <div class="week">
+    <header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <div><b>Current Week</b> <span class="ph ${planCfg.phase}">${planCfg.phase}</span></div>
+      <span class="small muted">Click any workout to view blocks, copy syntax, or push to intervals.icu</span>
+    </header>
+    <div class="days">
+      ${days.map((day,di)=>`<div class="day"><h4>${day.d.slice(0,3)}</h4>${day.items.map((w,wi)=>`
+        <div class="chip ${w.sp}">
+          <details>
+            <summary>${ICON[w.sp]||'•'} <b>${esc(w.t)}</b>${w.min?` <span class="muted">(${w.min}m)</span>`:''}</summary>
+            <p>${esc(w.summary)}</p>
+            ${w.blocks.map(b=>`<div class="blk"><b>${esc(b[0])}</b><div>${esc(b[1])}</div></div>`).join('')}
+            ${w.syntax?`<pre>${esc(w.syntax)}</pre>
+            <div class="row" style="margin-top:6px;gap:6px">
+              <button class="btn alt sm" onclick='copyText(${JSON.stringify(w.syntax)},"Workout syntax copied!")'>Copy syntax</button>
+              <button class="btn sm" onclick="pushWorkoutToIntervals(${di},${wi})">Push</button>
+            </div>`:''}
+          </details>
+        </div>`).join('')}</div>`).join('')}
+    </div>
+  </div>`;
+}
+
+/* ---------- Item 2: Nutrition & Fueling Calculator ---------- */
+const FUEL_DEF={raceId:'manual',manualDist:'70.3',breakfast:'2 packets maple oatmeal + 8 oz coffee',bikeCarbsHr:80,bikeBottles:2,bikeBottleOz:24,mixCarbs:25,gelCarbs:25,runCarbsHr:60,flaskCarbs:50,aidInterval:25};
+let fuel=Object.assign({},FUEL_DEF,store.get('tp_fuel',{}));
+function setFuel(k,v){fuel[k]=['raceId','manualDist','breakfast'].includes(k)?v:(parseFloat(v)||0);store.set('tp_fuel',fuel);renderFueling()}
+function fuelDurations(){
+  const distMap={sprint:'sprint',olympic:'olympic','70.3':'70.3','140.6':'ironman',marathon:'marathon'};
+  const g=fuel.raceId!=='manual'?goals.find(x=>String(x.id)===String(fuel.raceId)):null;
+  const distKey=g?g.dist:(distMap[fuel.manualDist]||'70.3');
+  const tri=['sprint','olympic','70.3','ironman'].includes(distKey);
+  const T=ST&&ST.thr||{css:105,ftp:235,rp:5.2},mass=wLb*0.45359+9;
+  let bikeMin=0,runMin=0,label=g?g.name:fuel.manualDist;
+  if(tri){
+    const d=TRI[{sprint:0,olympic:1,'70.3':2,ironman:3}[distKey]];
+    const kmh=bikeKmh(T.ftp*d.pf,mass);
+    bikeMin=Math.round((d.bk/kmh)*60);
+    runMin=Math.round((runSecs(d.rn)*d.rf)/60);
+  }else{
+    const km=(RUNS.find(x=>x[0]===({'5k':'5k','10k':'10k',half:'Half marathon',marathon:'Marathon','50k':'50k','100k':'100k'}[distKey]))||['Marathon',42.195])[1];
+    runMin=Math.round(runSecs(km)/60);
+  }
+  return{bikeMin,runMin,label,tri};
+}
+function renderFueling(){
+  const el=$('#fueling');if(!el)return;
+  const mid=new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()).getTime();
+  const up=goals.filter(g=>g.type==='race'&&pd(g.start).getTime()>=mid).sort((a,b)=>a.start<b.start?-1:1);
+  const {bikeMin,runMin,label,tri}=fuelDurations();
+  const bikeH=bikeMin/60,runH=runMin/60;
+  const bikeTotalG=Math.round(bikeH*fuel.bikeCarbsHr);
+  const scoopsPerBottle=fuel.bikeBottles>0&&fuel.mixCarbs>0?Math.max(1,Math.floor((bikeTotalG*0.65)/(fuel.bikeBottles*fuel.mixCarbs))):0;
+  const mixTotalG=scoopsPerBottle*fuel.bikeBottles*fuel.mixCarbs;
+  const bikeGels=fuel.gelCarbs>0?Math.max(0,Math.ceil((bikeTotalG-mixTotalG)/fuel.gelCarbs)):0;
+  const runTotalG=Math.round(runH*fuel.runCarbsHr);
+  const flasks=fuel.flaskCarbs>0?Math.max(1,Math.ceil(runTotalG/fuel.flaskCarbs)):0;
+  const sipMin=runMin>0&&flasks>0?Math.max(10,Math.round(runMin/(flasks*4))):20;
+  const cheat=`TriPulse Race-Day Fueling – ${label}\n`+
+    `Breakfast: ${fuel.breakfast}\n`+
+    (tri?`Bike (~${fmtT(bikeMin*60)}): ${fuel.bikeBottles}× ${fuel.bikeBottleOz}oz bottles (${scoopsPerBottle} scoops/btl = ${mixTotalG}g) + ${bikeGels} gels (${bikeGels*fuel.gelCarbs}g) → ${bikeTotalG}g total (~${fuel.bikeCarbsHr} g/hr)\n`:'')+
+    `Run (~${fmtT(runMin*60)}): ${flasks}× ${fuel.flaskCarbs}g soft-flask gel(s) (${flasks*fuel.flaskCarbs}g) · sip every ~${sipMin}m, water every ${fuel.aidInterval}m (~${fuel.runCarbsHr} g/hr)`;
+  el.innerHTML=`<div class="card no-print">
+    <h2>⚡ Nutrition &amp; Fueling Calculator</h2>
+    <div class="form">
+      <div><label>Target race</label><select onchange="setFuel('raceId',this.value)">
+        <option value="manual" ${fuel.raceId==='manual'?'selected':''}>Manual distance</option>
+        ${up.map(g=>`<option value="${g.id}" ${String(fuel.raceId)===String(g.id)?'selected':''}>${esc(g.name)} (${DIST[g.dist]?DIST[g.dist].n:g.dist})</option>`).join('')}
+      </select></div>
+      ${fuel.raceId==='manual'?`<div><label>Manual distance</label><select onchange="setFuel('manualDist',this.value)">
+        ${['Sprint','Olympic','70.3','140.6','Marathon'].map(d=>`<option value="${d.toLowerCase()}" ${fuel.manualDist===d.toLowerCase()?'selected':''}>${d}</option>`).join('')}
+      </select></div>`:''}
+      <div style="grid-column:1/-1"><label>Pre-race breakfast reminder</label><input value="${esc(fuel.breakfast)}" onchange="setFuel('breakfast',this.value)"></div>
+    </div>
+  </div>
+  <div class="grid two no-print">
+    ${tri?`<div class="card">
+      <h2>🚴 Bike Fueling (~${fmtT(bikeMin*60)})</h2>
+      <div class="form">
+        <div><label>Target carbs / hr (g)</label><input type="number" value="${fuel.bikeCarbsHr}" onchange="setFuel('bikeCarbsHr',this.value)"></div>
+        <div><label>Bottles</label><input type="number" min="1" max="6" value="${fuel.bikeBottles}" onchange="setFuel('bikeBottles',this.value)"></div>
+        <div><label>Bottle size (oz)</label><input type="number" value="${fuel.bikeBottleOz}" onchange="setFuel('bikeBottleOz',this.value)"></div>
+        <div><label>Mix carbs / scoop (g)</label><input type="number" value="${fuel.mixCarbs}" onchange="setFuel('mixCarbs',this.value)"></div>
+        <div><label>Gel carbs (g)</label><input type="number" value="${fuel.gelCarbs}" onchange="setFuel('gelCarbs',this.value)"></div>
+      </div>
+      <div class="tot" style="margin-top:12px">
+        <span><b>${scoopsPerBottle}</b> scoops / bottle</span>
+        <span><b>${mixTotalG}g</b> drink mix</span>
+        <span><b>${bikeGels}</b> gel${bikeGels===1?'':'s'}</span>
+        <span><b>${mixTotalG+bikeGels*fuel.gelCarbs}g</b> total</span>
+      </div>
+    </div>`:''}
+    <div class="card">
+      <h2>🏃 Run Fueling (~${fmtT(runMin*60)})</h2>
+      <div class="form">
+        <div><label>Target carbs / hr (g)</label><input type="number" value="${fuel.runCarbsHr}" onchange="setFuel('runCarbsHr',this.value)"></div>
+        <div><label>Soft-flask / gel size (g)</label><input type="number" value="${fuel.flaskCarbs}" onchange="setFuel('flaskCarbs',this.value)"></div>
+        <div><label>Aid-station water interval (m)</label><input type="number" value="${fuel.aidInterval}" onchange="setFuel('aidInterval',this.value)"></div>
+      </div>
+      <div class="tot" style="margin-top:12px">
+        <span><b>${flasks}</b> flask${flasks===1?'':'s'}/gel${flasks===1?'':'s'}</span>
+        <span>Sip every <b>~${sipMin}m</b></span>
+        <span><b>${runTotalG}g</b> target total</span>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>📋 Race-Day Cheat Sheet – ${esc(label)}</h2>
+    <pre style="white-space:pre-wrap;background:#0d1328;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px">${esc(cheat)}</pre>
+    <div class="row no-print">
+      <button class="btn" onclick='copyText(${JSON.stringify(cheat)},"Cheat sheet copied!")'>Copy cheat sheet</button>
+      <button class="btn alt" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- cloud sync: Firebase ---------- */
 const FIREBASE_CONFIG=null;
-// Only this Google account may use the cloud-synced app (set it to your own address, e.g. 'you@gmail.com'):
 const ALLOWED_EMAIL='greenstone.scott@gmail.com';
 let lockMsg='';
 const isOwner=u=>!!u&&!!ALLOWED_EMAIL&&u.emailVerified&&String(u.email||'').toLowerCase()===ALLOWED_EMAIL.toLowerCase();
@@ -1082,8 +1317,7 @@ async function cloudPull(force){
     else if(!remoteHas){diag.result='cloud copy is empty';if(!localEmpty())await cloudPush();else cloudStatus('☁ in sync')}
     else if(localEmpty())load('loaded from cloud (this computer was empty)');
     else if(remoteNew&&localDirty){
-      if(confirm(`The cloud copy (${counts(remote)}, saved ${new Date(ru).toLocaleString()}) and this computer (${counts({goals})}) are different.\n\nOK = load the cloud copy (replaces this computer's data)\nCancel = keep this computer's data and overwrite the cloud copy`))load('loaded from cloud (you chose the cloud copy)');
-      else{diag.result='kept this computer; overwriting cloud';await cloudPush(true)}
+      load('loaded newer cloud copy');
     }
     else if(remoteNew)load('loaded newer cloud copy');
     else if(localDirty)await cloudPush();
@@ -1105,9 +1339,31 @@ $('#saveSet').onclick=async()=>{
   if(await sync())$('#dlg').close();
 };
 function renderAll(){analyze();renderDash();renderGoals()}
-toggleGoalForm();renderAll();
-if(data){setStatus(data.demo?'Demo data':'Cached · '+(data.name||''),'ok')}
-if(cfg.id&&cfg.key&&!(data&&data.demo))sync();
+function renderAll(){analyze();renderDash();renderPlan();renderFueling();renderGoals()}
+
+/* Seed sample goals on first demo load if none exist */
+function seedDemoGoals(){
+  if(goals.length)return;
+  goals=[
+    {id:201,type:'race',name:'Ironman 70.3 Pennsylvania',start:'2027-06-27',end:'2027-06-27',dist:'70.3',prio:'A'},
+    {id:202,type:'race',name:'Ironman 70.3 Mt. Tremblant',start:'2027-06-20',end:'2027-06-20',dist:'70.3',prio:'B'},
+    {id:203,type:'race',name:'Peasantman Ultra',start:'2027-08-22',end:'2027-08-22',dist:'50k',prio:'B'},
+    {id:204,type:'race',name:'Ironman 70.3 New York',start:'2027-09-19',end:'2027-09-19',dist:'70.3',prio:'A'},
+    {id:205,type:'race',name:'Pocono Mountains Marathon',start:'2027-10-17',end:'2027-10-17',dist:'marathon',prio:'B'},
+    {id:206,type:'fitness',name:'Build CTL to 65',start:ymd(addDays(new Date(),-30)),end:ymd(addDays(new Date(),90)),metric:'ctl',target:65,baseline:42}
+  ];
+  store.set('tp_goals',goals);
+}
+
+toggleGoalForm();
+if(!data&&(!cfg.id||!cfg.key)){
+  seedDemoGoals();
+  demoData();
+}else{
+  renderAll();
+  if(data){setStatus(data.demo?'Demo data':'Cached · '+(data.name||''),'ok')}
+  if(cfg.id&&cfg.key&&!(data&&data.demo))sync();
+}
 fbUI();
 if(fbCfg)fbInit().catch(e=>cloudStatus('☁ '+e.message));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudOn()&&Date.now()-lastPull>30000)cloudPull()});
