@@ -1199,6 +1199,8 @@ function renderFueling(){
   const capBottles=btaCount+btsCount;
   const capMl=capBottles*(Number(fuel.bottleMl)||750);
   const needBottles=Math.ceil(bikeWaterLoad/(Number(fuel.bottleMl)||750));
+  const usedBta=Math.min(btaCount,needBottles);
+  const usedBts=Math.min(btsCount,Math.max(0,needBottles-usedBta));
 
   const runCarbsFull=Math.round(runH*fuel.runCarbsHr);
   const runSodiumHr=wx?adj.runSodRec:(fuel.runSodiumHr||500);
@@ -1218,8 +1220,8 @@ function renderFueling(){
       `- Hourly: ${fuel.bikeCarbsHr}g carbs · ${bikeSodiumHr}mg sodium · ${bikeFluidHr}ml water\n`+
       `- Carry load: ${halfNote(bikeCarbsLoad,bikeCarbsFull,'g')} carbs · ${halfNote(bikeSodiumLoad,bikeSodiumFull,'mg')} sodium · ${halfNote(bikeWaterLoad,bikeWaterFull,'ml')} water\n`+
       `- Top Tube (${ttVol}ml): Mix ${bikeCarbsLoad}g homemade carbs + ~${ttWaterMl}ml water (concentrated)\n`+
-      `- BTA (${btaCount}× ${fuel.bottleMl}ml): ${adj.btaPlan}\n`+
-      (is703?`- BTS: None (70.3 uses Top Tube + BTA only)\n`:`- BTS (${btsCount}× ${fuel.bottleMl}ml): ${adj.btsPlan}\n`):'')+
+      (usedBta>0?`- BTA (${usedBta}× ${fuel.bottleMl}ml): ${adj.btaPlan}\n`:'')+
+      (!is703&&usedBts>0?`- BTS (${usedBts}× ${fuel.bottleMl}ml): ${adj.btsPlan}\n`:''):'')+
     `\nRUN (~${fmtT(runAdjMin*60)}${runAdjMin!==runBaseMin?` vs ${fmtT(runBaseMin*60)} cool baseline`:''}):\n`+
     `- Hourly: ${fuel.runCarbsHr}g carbs · ${runSodiumHr}mg sodium\n`+
     `- 150ml Soft Flask: Mix ${halfNote(runCarbsLoad,runCarbsFull,'g')} homemade carbs + ${halfNote(runSodiumLoad,runSodiumFull,'mg')} sodium + ~${runFlaskWaterMl}ml water\n`+
@@ -1275,8 +1277,8 @@ function renderFueling(){
       <table style="margin-top:8px;font-size:13px">
         <tr><th>Location</th><th>Capacity</th><th>Recommended Fill</th></tr>
         <tr><td><b>Top Tube</b></td><td>1× ${ttVol} ml</td><td><b>${bikeCarbsLoad}g</b> homemade carbs + ~<b>${ttWaterMl} ml</b> water (concentrated)</td></tr>
-        <tr><td><b>BTA</b></td><td>${btaCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btaPlan)}</td></tr>
-        ${is703?`<tr><td><b>BTS</b></td><td class="muted">None (70.3)</td><td class="muted">No BTS bottles on 70.3 setup</td></tr>`:`<tr><td><b>BTS</b></td><td>${btsCount}× ${fuel.bottleMl} ml</td><td>${esc(adj.btsPlan)}</td></tr>`}
+        ${usedBta>0?`<tr><td><b>BTA</b></td><td>${usedBta}× ${fuel.bottleMl} ml</td><td>${esc(adj.btaPlan)}</td></tr>`:''}
+        ${!is703&&usedBts>0?`<tr><td><b>BTS</b></td><td>${usedBts}× ${fuel.bottleMl} ml</td><td>${esc(adj.btsPlan)}</td></tr>`:''}
       </table>
       <p class="small muted" style="margin:8px 0 0">Total carry capacity: ${(capMl/1000).toFixed(1)} L fluid + ${ttVol} ml carb concentrate${isFullIM?' · swap with duplicate set at Bike Special Needs':''}.</p>
     </div>`:''}
