@@ -298,10 +298,37 @@ const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
 const fmtSwim=v=>{const m=Math.floor(v/60),sc=Math.round(v%60);return sc===60?(m+1)+':00':m+':'+pad(sc)};
 function recordNow(){
   if(!data||data.demo)return;const t=ymd(new Date());
-  if(data.eftp&&data.eftp.v>0)hist.bike[t]=Math.round(data.eftp.v);
   if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
-  for(const k of ['bike','run'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d];
+  for(const d of Object.keys(hist.run))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist.run[d];
   store.set('tp_hist52',hist);
+}
+async function loadHist(){
+  if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
+  const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
+  for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
+  const need=ends.filter(e=>hist.run[e]===undefined).reverse();
+  if(!need.length)return;histBusy=true;renderDash();
+  try{
+    for(let c=0;c<need.length;c+=HIST_BATCH){
+      const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
+      const rcr=await api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null);
+      const rl=curveList(rcr),pickR=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
+      if(rcr){
+        chunk.forEach((e,i)=>{if(hist.run[e]!==undefined)return;const rc=pickR(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
+        store.set('tp_hist52',hist);
+      }
+      renderDash();
+    }
+  }catch(e){}
+  histBusy=false;recordNow();renderDash();
+}
+function demoHist(){
+  const t=new Date(),r=[];
+  for(let i=HIST_WEEKS;i>=0;i--){
+    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
+    r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04});
+  }
+  return{bike:[],run:r};
 }
 async function loadHist(){
   if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
@@ -466,10 +493,8 @@ function cssDel(d){delete cssLog.e[d];store.set('tp_css',cssLog);renderDash()}
 
 function csBlock(){
   const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running threshold pace, 42-day critical speed, rolling 12 months'};
-  const bikeOpt={col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,id:'Cycling eFTP, 42-day power curve from Intervals.icu, rolling 12 months'};
-  return `<div class="grid two">
+  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
     ${ftpCard()}
-    ${progCard('🚴 Cycling eFTP (Intervals.icu)',histSeries('bike'),bikeOpt,(a,b)=>({good:b>=a,txt:Math.abs(Math.round(b-a))+' W '+(b>=a?'higher':'lower')}),'Each point is your 42-day eFTP from Intervals.icu Ride power curves, over a rolling 12 months.')}
     ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
     ${cssCard()}
   </div>`;
