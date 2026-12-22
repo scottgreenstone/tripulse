@@ -94,6 +94,7 @@ dialog::backdrop{background:#000a}
   <button data-t="dash" class="on">Dashboard</button>
   <button data-t="goals">Goals</button>
   <button data-t="fuel">Fueling</button>
+  <button data-t="pred">Predictions</button>
 </nav>
 <main>
   <section class="tab on" id="dash"></section>
@@ -125,6 +126,8 @@ dialog::backdrop{background:#000a}
   </section>
 
   <section class="tab" id="fuel"></section>
+
+  <section class="tab" id="pred"></section>
 </main>
 
 <div id="lock" class="lock hide">
@@ -647,7 +650,7 @@ function nextRaceStrip(){
 
 /* ---------- tuned triathlon race predictions (TT/aero + wetsuit swim) ---------- */
 let wLb=store.get('tp_wlb',165);
-function setWeight(v){const n=parseFloat(v);if(n>60&&n<500){wLb=n;store.set('tp_wlb',n);renderDash()}}
+function setWeight(v){const n=parseFloat(v);if(n>60&&n<500){wLb=n;store.set('tp_wlb',n);renderDash();renderPred();renderFueling()}}
 const fmtT=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h?`${h}:${pad(m)}:${pad(s)}`:`${m}:${pad(s)}`};
 function runSecs(km){
   const T=ST.thr;if(!T.rp)return null;const t10=10*T.rp*60,M=42.195;
@@ -686,6 +689,11 @@ function predBlock(){
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">TRIATHLON</td></tr>${P.tri.map(row).join('')}
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">RUNNING</td></tr>${P.run.map(row).join('')}</table></div>
    <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed with a fatigue curve for longer distances; swim assumes a wetsuit-legal open-water swim (0.99× wetsuit adjustment with distance fade); bike uses a TT/aero position (CdA 0.26, Crr 0.0035, eff 0.975, 9 kg bike, your weight); triathlon runs are slowed 2–7% for brick fatigue off the bike.</p></div>`;
+}
+function renderPred(){
+  const el=$('#pred');if(!el)return;
+  if(!ST){el.innerHTML=`<div class="card"><h2>🏁 Race time predictions</h2><p class="muted">Connect your intervals.icu account (or try demo data) to see projected finish times.</p><button class="btn" onclick="$('#dlg').showModal()">Connect intervals.icu</button> <button class="btn alt" onclick="demoData()">Try demo data</button></div>`;return}
+  el.innerHTML=predBlock();
 }
 
 /* ---------- training readiness ---------- */
@@ -902,7 +910,6 @@ function renderDash(){
   ${csBlock()}
   ${progBlock()}
   ${trendBlock()}
-  ${predBlock()}
   ${hoursToggle()}
   <div class="grid two">
     ${hoursCards()}
@@ -1255,6 +1262,7 @@ function showTab(id){
   $$('nav button').forEach(x=>x.classList.toggle('on',x.dataset.t===id));
   $$('.tab').forEach(t=>t.classList.toggle('on',t.id===id));
   if(id==='fuel')renderFueling();
+  if(id==='pred')renderPred();
 }
 $$('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
 
@@ -1371,6 +1379,7 @@ function renderAll(){
   try{renderDash()}catch(e){console.error('renderDash:',e)}
   try{renderGoals()}catch(e){console.error('renderGoals:',e)}
   try{renderFueling()}catch(e){console.error('renderFueling:',e)}
+  try{renderPred()}catch(e){console.error('renderPred:',e)}
 }
 toggleGoalForm();
 if(!data&&!(cfg.id&&cfg.key)){demoData()}
