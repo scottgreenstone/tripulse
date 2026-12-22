@@ -658,14 +658,14 @@ function runSecs(km){
   return t10*Math.pow(M/10,1.06)*Math.pow(km/M,1.10);
 }
 function bikeKmh(P,massKg){
-  const rho=1.2,cda=0.26,crr=0.0035,eff=0.975,g=9.81;let lo=1,hi=25;
+  const rho=1.2,cda=0.24,crr=0.0035,eff=0.975,g=9.81;let lo=1,hi=25;
   for(let i=0;i<60;i++){const v=(lo+hi)/2,need=0.5*rho*cda*v**3+crr*massKg*g*v;if(need>P*eff)hi=v;else lo=v}
   return lo*3.6;
 }
 const TRI=[
  {n:'Sprint triathlon',sw:750,bk:20,rn:5,pf:.95,sf:1.01,rf:1.02,tr:150},
  {n:'Olympic triathlon',sw:1500,bk:40,rn:10,pf:.88,sf:1.02,rf:1.03,tr:210},
- {n:'70.3 triathlon',sw:1900,bk:90,rn:21.0975,pf:.79,sf:1.02,rf:1.04,tr:270},
+ {n:'70.3 triathlon',sw:1900,bk:90,rn:21.0975,pf:.84,sf:1.02,rf:1.04,tr:270},
  {n:'140.6 triathlon',sw:3800,bk:180,rn:42.195,pf:.72,sf:1.05,rf:1.07,tr:420}];
 const RUNS=[['5k',5],['10k',10],['Half marathon',21.0975],['Marathon',42.195],['50k',50],['100k',100]];
 function predRows(){
@@ -688,7 +688,7 @@ function predBlock(){
    <div style="overflow-x:auto"><table><tr><th>Race</th><th>Predicted</th><th>Breakdown</th></tr>
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">TRIATHLON</td></tr>${P.tri.map(row).join('')}
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">RUNNING</td></tr>${P.run.map(row).join('')}</table></div>
-   <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed with a fatigue curve for longer distances; swim assumes a wetsuit-legal open-water swim (0.99× wetsuit adjustment with distance fade); bike uses a TT/aero position (CdA 0.26, Crr 0.0035, eff 0.975, 9 kg bike, your weight); triathlon runs are slowed 2–7% for brick fatigue off the bike.</p></div>`;
+   <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed with a fatigue curve for longer distances; swim assumes a wetsuit-legal open-water swim (0.99× wetsuit adjustment with distance fade); bike uses a TT/aero position (CdA 0.24, Crr 0.0035, eff 0.975, 9 kg bike, your weight; 70.3 target at 84% FTP); triathlon runs are slowed 2–7% for brick fatigue off the bike.</p></div>`;
 }
 function renderPred(){
   const el=$('#pred');if(!el)return;
@@ -754,7 +754,7 @@ function minetti(g){g=Math.max(-.3,Math.min(.3,g));return 155.4*g**5-30.4*g**4-4
 const runGradeF=g=>{const f=minetti(g)/3.6;return g<0?1-0.5*(1-f):f};
 function runCourse(distKm,flatSecPerKm,c){const {g,step,scale}=gradesOf(c,distKm);let T=0;g.forEach(gr=>{T+=step/1000*flatSecPerKm*runGradeF(gr)});return T*scale}
 function bikeCourse(P,massKg,distKm,c){
-  const {g,step,scale}=gradesOf(c,distKm),rho=1.2,cda=0.26,crr=0.0035,eff=0.975,G=9.81,VMAX=16.7;
+  const {g,step,scale}=gradesOf(c,distKm),rho=1.2,cda=0.24,crr=0.0035,eff=0.975,G=9.81,VMAX=16.7;
   const spd=(Pw,gr)=>{const sn=gr/Math.sqrt(1+gr*gr);let lo=0.3,hi=30;for(let i=0;i<50;i++){const v=(lo+hi)/2,f=0.5*rho*cda*v**3+massKg*G*v*(crr+sn)-Pw*eff;if(f>0)hi=v;else lo=v}return lo};
   const sim=k=>{let T=0,E=0;g.forEach(gr=>{let Pw=gr<-0.02?0:k*P,v=spd(Pw,gr);if(v>VMAX){v=VMAX;Pw=0}const t=step/v;T+=t;E+=Pw*t});return{T:T*scale,avg:E/T}};
   let r=sim(1);
