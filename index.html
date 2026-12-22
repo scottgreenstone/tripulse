@@ -421,10 +421,12 @@ function ftpCard(){
   const demo=!!(data&&data.demo),title='🚴 Cycling FTP',add=demo?'':`<button class="btn alt sm" onclick="openFtp()">Add entry</button>`;
   const w=new Date();w.setHours(0,0,0,0);w.setFullYear(w.getFullYear()-1);const all=ftpSeries(),pts=all.filter(p=>p.d>=ymd(w));
   if(!pts.length){const l=all[all.length-1];return `<div class="card"><h2>${title}</h2><p class="small muted">${l?'No entries in the last 12 months. Latest: '+Math.round(l.v)+' W on '+esc(fmtDateY(pd(l.d)))+'.':'No entries yet.'}</p>${add}</div>`}
-  const a=pts[0],b=pts[pts.length-1];let head=`<b style="font-size:24px">${Math.round(b.v)} W</b>`;
+  const wtArr=data?wseries('weight'):[],kg=wtArr.length?wtArr[wtArr.length-1]:(wLb>0?wLb*0.45359237:0);
+  const fmtWkg=watts=>kg>0?` <span class="small muted" style="font-weight:600">(${(watts/kg).toFixed(2)} W/kg)</span>`:'';
+  const a=pts[0],b=pts[pts.length-1];let head=`<b style="font-size:24px">${Math.round(b.v)} W</b>${fmtWkg(b.v)}`;
   if(pts.length>1){const dv=b.v-a.v;head+=` <span class="small" style="color:${dv>=0?'var(--ok)':'var(--bad)'}">${dv>=0?'+':''}${Math.round(dv)} W since ${esc(fmtDateY(pd(a.d)))}</span>`}
   else head+=` <span class="small muted">set ${esc(fmtDateY(pd(a.d)))}</span>`;
-  const rows=[...pts].reverse().map(p=>`<tr><td>${esc(fmtDateY(pd(p.d)))}</td><td>${Math.round(p.v)} W</td><td style="text-align:right">${demo?'':`<button class="btn alt sm" aria-label="Remove entry" onclick="ftpDel('${p.d}')">Remove</button>`}</td></tr>`).join('');
+  const rows=[...pts].reverse().map(p=>`<tr><td>${esc(fmtDateY(pd(p.d)))}</td><td>${Math.round(p.v)} W${fmtWkg(p.v)}</td><td style="text-align:right">${demo?'':`<button class="btn alt sm" aria-label="Remove entry" onclick="ftpDel('${p.d}')">Remove</button>`}</td></tr>`).join('');
   return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${ftpChart(pts)}
     <div class="row" style="align-items:center;margin-top:6px"><span class="small muted">${demo?'Demo data · manual entries':'Entered by you · rolling 12 months · last entry '+esc(fmtDateY(pd(b.d)))}</span><span class="sp"></span>${add}</div>
     <details style="margin-top:8px"><summary class="small muted">Entries in the last 12 months (${pts.length})</summary><table style="margin-top:6px">${rows}</table></details></div>`;
