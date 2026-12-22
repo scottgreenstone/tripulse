@@ -233,7 +233,7 @@ document.getElementById('logo').innerHTML=LOGO;
 document.getElementById('lockLogo').innerHTML=LOGO.replace(/id="lg"/g,'id="lg2"').replace(/#lg\)/g,'#lg2)').replace(/id="lp"/g,'id="lp2"').replace(/#lp\)/g,'#lp2)');
 document.querySelector('link[rel=icon]').href='data:image/svg+xml,'+encodeURIComponent(LOGO.replace(/id="lg"/g,'id="fg"').replace(/#lg/g,'#fg').replace(/id="lp"/g,'id="fp"').replace(/#lp/g,'#fp'));
 
-/* ---------- helpers ---------- */
+/* ---------- core helpers ---------- */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -244,6 +244,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const hrs=s=>(s/3600).toFixed(1);
 const fmtDate=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
 const fmtDateY=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+const fmtDT=s=>new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
 const SPORTS=['swim','bike','run'];
 const ICON={swim:'🏊',bike:'🚴',run:'🏃',strength:'🏋️',race:'🏁',other:'•'};
 const COL={swim:'#38bdf8',bike:'#f59e0b',run:'#34d399',other:'#a78bfa'};
@@ -290,8 +291,8 @@ async function sync(){
   }
 }
 
-/* ---------- threshold progression (eFTP + run pace) ---------- */
-let hist=store.get('tp_hist52',{bike:{},run:{}});if(!hist.bike)hist.bike={};if(!hist.run)hist.run={};
+/* ---------- threshold progression (run critical speed) ---------- */
+let hist=store.get('tp_hist52',{run:{}});if(!hist.run)hist.run={};
 const HIST_WEEKS=53,HIST_BATCH=13;let histBusy=false;
 const curveList=r=>!r?[]:Array.isArray(r)?r:(r.list||r.curves||(r.secs?[r]:[]));
 const paceFromCS=cs=>1000/cs/60*1.609344; // m/s -> min/mile
@@ -328,43 +329,7 @@ function demoHist(){
     const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
     r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04});
   }
-  return{bike:[],run:r};
-}
-async function loadHist(){
-  if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
-  const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
-  for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
-  const need=ends.filter(e=>hist.run[e]===undefined||hist.bike[e]===undefined).reverse();
-  if(!need.length)return;histBusy=true;renderDash();
-  try{
-    for(let c=0;c<need.length;c+=HIST_BATCH){
-      const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
-      const [rcr,pcr]=await Promise.all([
-        api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null),
-        api(`/athlete/${cfg.id}/power-curves?type=Ride&curves=${q}`).catch(()=>null)
-      ]);
-      const rl=curveList(rcr),pickR=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
-      if(rcr){
-        chunk.forEach((e,i)=>{if(hist.run[e]!==undefined)return;const rc=pickR(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
-      }
-      const pl=curveList(pcr),pickP=(e,i)=>pl.find(x=>x&&String(x.id||'').includes(e))||(pl.length===chunk.length?pl[i]:null);
-      if(pcr){
-        chunk.forEach((e,i)=>{if(hist.bike[e]!==undefined)return;const pc=pickP(e,i);let v=0;if(pc){const mf=pc.mmp_model&&pc.mmp_model.ftp;const f=mf>0?mf:fitLine(pc,false);if(f>80&&f<600)v=Math.round(f)}hist.bike[e]=v});
-      }
-      store.set('tp_hist52',hist);
-      renderDash();
-    }
-  }catch(e){}
-  histBusy=false;recordNow();renderDash();
-}
-function demoHist(){
-  const t=new Date(),b=[],r=[];
-  for(let i=HIST_WEEKS;i>=0;i--){
-    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
-    b.push({d,v:Math.round(185+k*1.0+Math.sin(k/4)*4)});
-    r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04});
-  }
-  return{bike:b,run:r};
+  return{run:r};
 }
 function histSeries(k){
   const c=new Date();c.setFullYear(c.getFullYear()-1);const cut=ymd(c);
@@ -680,7 +645,7 @@ function nextRaceStrip(){
   </div>`;
 }
 
-/* ---------- race predictions ---------- */
+/* ---------- tuned triathlon race predictions (TT/aero + wetsuit swim) ---------- */
 let wLb=store.get('tp_wlb',165);
 function setWeight(v){const n=parseFloat(v);if(n>60&&n<500){wLb=n;store.set('tp_wlb',n);renderDash()}}
 const fmtT=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h?`${h}:${pad(m)}:${pad(s)}`:`${m}:${pad(s)}`};
@@ -690,22 +655,22 @@ function runSecs(km){
   return t10*Math.pow(M/10,1.06)*Math.pow(km/M,1.10);
 }
 function bikeKmh(P,massKg){
-  const rho=1.2,cda=.32,crr=.004,eff=.975,g=9.81;let lo=1,hi=25;
-  for(let i=0;i<60;i++){const v=(lo+hi)/2,need=.5*rho*cda*v**3+crr*massKg*g*v;if(need>P*eff)hi=v;else lo=v}
+  const rho=1.2,cda=0.26,crr=0.0035,eff=0.975,g=9.81;let lo=1,hi=25;
+  for(let i=0;i<60;i++){const v=(lo+hi)/2,need=0.5*rho*cda*v**3+crr*massKg*g*v;if(need>P*eff)hi=v;else lo=v}
   return lo*3.6;
 }
 const TRI=[
- {n:'Sprint triathlon',sw:750,bk:20,rn:5,pf:.95,sf:1.03,rf:1.03,tr:180},
- {n:'Olympic triathlon',sw:1500,bk:40,rn:10,pf:.88,sf:1.04,rf:1.05,tr:240},
- {n:'70.3 triathlon',sw:1900,bk:90,rn:21.0975,pf:.78,sf:1.06,rf:1.08,tr:300},
- {n:'140.6 triathlon',sw:3800,bk:180,rn:42.195,pf:.70,sf:1.10,rf:1.12,tr:480}];
+ {n:'Sprint triathlon',sw:750,bk:20,rn:5,pf:.95,sf:1.01,rf:1.02,tr:150},
+ {n:'Olympic triathlon',sw:1500,bk:40,rn:10,pf:.88,sf:1.02,rf:1.03,tr:210},
+ {n:'70.3 triathlon',sw:1900,bk:90,rn:21.0975,pf:.79,sf:1.02,rf:1.04,tr:270},
+ {n:'140.6 triathlon',sw:3800,bk:180,rn:42.195,pf:.72,sf:1.05,rf:1.07,tr:420}];
 const RUNS=[['5k',5],['10k',10],['Half marathon',21.0975],['Marathon',42.195],['50k',50],['100k',100]];
 function predRows(){
   const T=ST.thr,mass=wLb*0.45359+9,out={tri:[],run:[]};
   TRI.forEach(r=>{
     const miss=[];if(!T.css)miss.push('swim CSS');if(!T.ftp)miss.push('eFTP');if(!T.rp)miss.push('run critical speed');
     if(miss.length){out.tri.push({n:r.n,t:'—',d:'needs '+miss.join(', ')});return}
-    const sw=r.sw/100*T.css*r.sf*1.03,kmh=bikeKmh(T.ftp*r.pf,mass),bk=r.bk/kmh*3600,rn=runSecs(r.rn)*r.rf,tot=sw+bk+rn+r.tr;
+    const sw=r.sw/100*T.css*r.sf*0.99,kmh=bikeKmh(T.ftp*r.pf,mass),bk=r.bk/kmh*3600,rn=runSecs(r.rn)*r.rf,tot=sw+bk+rn+r.tr;
     out.tri.push({n:r.n,t:fmtT(tot),d:`Swim ${fmtT(sw)} · T1/T2 ${fmtT(r.tr)} · Bike ${fmtT(bk)} (${(kmh*0.621371).toFixed(1)} mph @ ${Math.round(T.ftp*r.pf)} W) · Run ${fmtT(rn)} (${fmtPace(rn/60/r.rn*1.609344)} /mi)`});
   });
   RUNS.forEach(([n,km])=>{
@@ -720,7 +685,7 @@ function predBlock(){
    <div style="overflow-x:auto"><table><tr><th>Race</th><th>Predicted</th><th>Breakdown</th></tr>
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">TRIATHLON</td></tr>${P.tri.map(row).join('')}
    <tr><td colspan="3" class="small" style="color:var(--acc);font-weight:700">RUNNING</td></tr>${P.run.map(row).join('')}</table></div>
-   <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed with a fatigue curve for longer distances; the bike uses your eFTP at a typical race-day % on a flat, no-wind course; swim uses your CSS +3% for open water; triathlon runs are slowed 3–12% for fatigue off the bike.</p></div>`;
+   <p class="small muted" style="margin-bottom:0">Estimates from your current fitness: run times use your 42-day critical speed with a fatigue curve for longer distances; swim assumes a wetsuit-legal open-water swim (0.99× wetsuit adjustment with distance fade); bike uses a TT/aero position (CdA 0.26, Crr 0.0035, eff 0.975, 9 kg bike, your weight); triathlon runs are slowed 2–7% for brick fatigue off the bike.</p></div>`;
 }
 
 /* ---------- training readiness ---------- */
@@ -781,8 +746,8 @@ function minetti(g){g=Math.max(-.3,Math.min(.3,g));return 155.4*g**5-30.4*g**4-4
 const runGradeF=g=>{const f=minetti(g)/3.6;return g<0?1-0.5*(1-f):f};
 function runCourse(distKm,flatSecPerKm,c){const {g,step,scale}=gradesOf(c,distKm);let T=0;g.forEach(gr=>{T+=step/1000*flatSecPerKm*runGradeF(gr)});return T*scale}
 function bikeCourse(P,massKg,distKm,c){
-  const {g,step,scale}=gradesOf(c,distKm),rho=1.2,cda=.32,crr=.004,eff=.975,G=9.81,VMAX=16.7;
-  const spd=(Pw,gr)=>{const sn=gr/Math.sqrt(1+gr*gr);let lo=0.3,hi=30;for(let i=0;i<50;i++){const v=(lo+hi)/2,f=.5*rho*cda*v**3+massKg*G*v*(crr+sn)-Pw*eff;if(f>0)hi=v;else lo=v}return lo};
+  const {g,step,scale}=gradesOf(c,distKm),rho=1.2,cda=0.26,crr=0.0035,eff=0.975,G=9.81,VMAX=16.7;
+  const spd=(Pw,gr)=>{const sn=gr/Math.sqrt(1+gr*gr);let lo=0.3,hi=30;for(let i=0;i<50;i++){const v=(lo+hi)/2,f=0.5*rho*cda*v**3+massKg*G*v*(crr+sn)-Pw*eff;if(f>0)hi=v;else lo=v}return lo};
   const sim=k=>{let T=0,E=0;g.forEach(gr=>{let Pw=gr<-0.02?0:k*P,v=spd(Pw,gr);if(v>VMAX){v=VMAX;Pw=0}const t=step/v;T+=t;E+=Pw*t});return{T:T*scale,avg:E/T}};
   let r=sim(1);
   if(r.avg<P){let lo=1,hi=1.5;for(let i=0;i<30;i++){const k=(lo+hi)/2;if(sim(k).avg<P)lo=k;else hi=k}r=sim((lo+hi)/2)}
@@ -793,7 +758,7 @@ function predictRace(r){
   const T=ST.thr,mass=wLb*0.45359+9,co=r.course||{},ti={sprint:0,olympic:1,'70.3':2,ironman:3}[r.dist];
   if(ti!==undefined){
     const d=TRI[ti];if(!T.css||!T.ftp||!T.rp)return null;
-    const sw=d.sw/100*T.css*d.sf*1.03,P=T.ftp*d.pf;
+    const sw=d.sw/100*T.css*d.sf*0.99,P=T.ftp*d.pf;
     const bkm=co.bike&&co.bike.distM?co.bike.distM/1000:d.bk,flatB=bkm/bikeKmh(P,mass)*3600,bk=co.bike?bikeCourse(P,mass,bkm,co.bike):flatB;
     const rkm=co.run&&co.run.distM?co.run.distM/1000:d.rn,flatR=runSecs(rkm)*d.rf,rn=co.run?runCourse(rkm,runSecs(rkm)/rkm*d.rf,co.run):flatR;
     const tot=sw+bk+rn+d.tr,adj=[];if(co.bike)adj.push(`bike ${sgnT(bk-flatB)}`);if(co.run)adj.push(`run ${sgnT(rn-flatR)}`);
@@ -1084,12 +1049,13 @@ function renderGoals(){
   if(!goals.length){el.innerHTML='<div class="card muted">No goals yet. Add a race or fitness goal above.</div>';return}
   const card=g=>{
     const now=Date.now(),s=pd(g.start).getTime(),e=addDays(pd(g.end),1).getTime(),resBtn=g.type==='race'&&s<=now?`<button class="btn alt sm" onclick="openResult(${g.id})">${g.result?'Edit result':'Enter result'}</button> `:'';
+    const courseBtn=g.type==='race'&&s>now?`<button class="btn alt sm" onclick="openCourse(${g.id})">Course</button> `:'';
     const loc=g.type==='race'?[g.city,g.state].filter(Boolean).join(', '):'';
     let body;
     if(g.type==='race'){const d=Math.ceil((s-now)/864e5);body=`<div class="small muted">${esc(fmtD(g.start))}${g.end!==g.start?' → '+esc(fmtD(g.end)):''}${loc?' · '+esc(loc):''}</div><div class="small">${d>=0?`<b>${d}</b> days to go`:'Completed'}</div>${resultHtml(g)}${raceReadyHtml(g)}`}
     else{const cur=curMetric(g.metric),pct=cur!=null?Math.min(100,g.metric==='runpace'?g.target/cur*100:cur/g.target*100):0,tp=Math.min(100,Math.max(0,(now-s)/(e-s)*100));
       body=`<div class="small muted">${esc(fmtD(g.start))} → ${esc(fmtD(g.end))}</div><div class="small">${METRIC[g.metric]}: <b>${cur!=null?fmtM(g.metric,cur):'—'}</b> / ${fmtM(g.metric,g.target)} (${pct.toFixed(0)}%) · time elapsed ${tp.toFixed(0)}% ${cur!=null&&pct>=tp-5?'<span style="color:var(--ok)">✔ on track</span>':'<span style="color:var(--bad)">behind pace</span>'}</div><div class="bar"><div style="width:${pct}%"></div></div>`}
-    return `<div class="goal"><h3>${g.type==='race'?'<span class="tag r">RACE '+g.prio+'</span>'+(DIST[g.dist]?DIST[g.dist].n:esc(g.dist)):'<span class="tag">FITNESS</span>'} ${esc(g.name)}<span class="sp"></span>${resBtn}<button class="btn alt sm" onclick="editGoal(${g.id})">Edit</button> <button class="btn alt sm" onclick="delGoal(${g.id})">Delete</button></h3>${body}</div>`};
+    return `<div class="goal"><h3>${g.type==='race'?'<span class="tag r">RACE '+g.prio+'</span>'+(DIST[g.dist]?DIST[g.dist].n:esc(g.dist)):'<span class="tag">FITNESS</span>'} ${esc(g.name)}<span class="sp"></span>${courseBtn}${resBtn}<button class="btn alt sm" onclick="editGoal(${g.id})">Edit</button> <button class="btn alt sm" onclick="delGoal(${g.id})">Delete</button></h3>${body}</div>`};
   const isDone=g=>g.type==='race'?Math.ceil((pd(g.start).getTime()-Date.now())/864e5)<0:Date.now()>=addDays(pd(g.end),1).getTime();
   const hay=g=>{const dt=pd(g.start),lbl=g.type==='race'?[DIST[g.dist]?DIST[g.dist].n:g.dist,g.dist,g.city||'',g.state||'',isTri(g.dist)?'triathlon':'run running','race','priority '+g.prio,g.prio+' race',isDone(g)?'completed past done':'upcoming']:['fitness','goal',METRIC[g.metric]||'',g.metric||'',isDone(g)?'completed past done':'active in progress'];
     return [g.name,...lbl,g.start,fmtD(g.start),dt.toLocaleDateString(undefined,{month:'long',year:'numeric'})].join(' ').toLowerCase().replace(/[^a-z0-9.]+/g,' ')};
@@ -1166,7 +1132,6 @@ function renderFueling(){
   const is703=dist==='70.3',isFull=dist==='ironman',tri=isTri(dist);
   const dur=fuelDurations(dist);
 
-  // Weather adjustments
   const tF=Number(fuelCfg.tempF)||72,hP=Number(fuelCfg.humPct)||55,wM=Number(fuelCfg.windMph)||8;
   const heatFactor=tF>=85?1.25:tF>=75?1.12:tF<=55?0.85:1.0;
   const humFactor=hP>=75?1.1:1.0;
@@ -1177,12 +1142,10 @@ function renderFueling(){
   const effSodHr=Math.round((Number(fuelCfg.sodiumHr)||550)*heatFactor*(hP>=75?1.1:1.0));
   const carbsHr=Number(fuelCfg.carbsHr)||80;
 
-  // Full Ironman Special Needs half-load factor
   const loadDiv=isFull?2:1;
   const fullTag=isFull?' <span class="tag r">SPECIAL NEEDS: ½ LOAD</span>':'';
   const packNote=(val,unit)=>isFull?` <span class="muted small">(full race: ${val} ${unit})</span>`:'';
 
-  // Bike calculations
   const bkCarbsFull=Math.round(adjBkH*carbsHr),bkCarbs=Math.round(bkCarbsFull/loadDiv);
   const bkSodFull=Math.round(adjBkH*effSodHr),bkSod=Math.round(bkSodFull/loadDiv);
   const bkFluidFull=Math.round(adjBkH*effFluidHr),bkFluid=Math.round(bkFluidFull/loadDiv);
@@ -1195,14 +1158,12 @@ function renderFueling(){
   const usedBts=Math.min(maxBts,Math.max(0,needBottles-usedBta));
   const mixType=tF>=75?'Electrolyte water':'Plain water / light electrolytes';
 
-  // Run calculations (150 ml concentrated soft flask)
   const rnCarbsFull=Math.round(adjRnH*Math.min(carbsHr,70)),rnCarbs=Math.round(rnCarbsFull/loadDiv);
   const rnSodFull=Math.round(adjRnH*effSodHr),rnSod=Math.round(rnSodFull/loadDiv);
   const flaskMl=Number(fuelCfg.runFlaskMl)||150;
   const doses=Math.max(1,Math.round((adjRnH*60/loadDiv)/25));
   const mlPerDose=Math.round(flaskMl/doses);
 
-  // Bike bottle rows (omit any position with 0 bottles!)
   let bikeRows='';
   if(tri){
     bikeRows+=`<tr><td><b>Top Tube (1×)</b></td><td>${ttMl} ml</td><td>Concentrated carb gel/mix: <b>${bkCarbs} g carbs</b> + <b>${Math.round(bkSod*0.4)} mg sodium</b> + water to ${ttMl} ml${packNote(bkCarbsFull,'g')}</td></tr>`;
