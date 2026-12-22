@@ -292,10 +292,50 @@ function swimCssNow(){
 }
 function recordNow(){
   if(!data||data.demo)return;const t=ymd(new Date());
+  if(data.eftp&&data.eftp.v>0)hist.bike[t]=data.eftp.v;
   if(data.runCS&&data.runCS.v>0)hist.run[t]=paceFromCS(data.runCS.v);
   const sw=swimCssNow();if(sw&&sw.v>0)hist.swim[t]=sw.v;
-  for(const k of ['run','swim'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d];
+  for(const k of ['bike','run','swim'])for(const d of Object.keys(hist[k]))if(d!==t&&new Date(d+'T12:00:00').getDay()!==0)delete hist[k][d];
   store.set('tp_hist52',hist);
+}
+async function loadHist(){
+  if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
+  const t=new Date();t.setHours(0,0,0,0);const sun=addDays(t,-(t.getDay()||7)),ends=[];
+  for(let i=0;i<HIST_WEEKS;i++)ends.push(ymd(addDays(sun,-7*i)));
+  const needRun=ends.filter(e=>hist.run[e]===undefined).reverse();
+  const needBike=ends.filter(e=>hist.bike[e]===undefined).reverse();
+  const need=[...new Set([...needRun,...needBike])].sort();
+  if(!need.length)return;histBusy=true;renderDash();
+  try{
+    for(let c=0;c<need.length;c+=HIST_BATCH){
+      const chunk=need.slice(c,c+HIST_BATCH),q=chunk.map(e=>`r.${ymd(addDays(pd(e),-41))}.${e}`).join(',');
+      const [rcr,pcr]=await Promise.all([
+        chunk.some(e=>hist.run[e]===undefined)?api(`/athlete/${cfg.id}/pace-curves?type=Run&curves=${q}`).catch(()=>null):Promise.resolve(null),
+        chunk.some(e=>hist.bike[e]===undefined)?api(`/athlete/${cfg.id}/power-curves?type=Ride&curves=${q}`).catch(()=>null):Promise.resolve(null)
+      ]);
+      if(rcr){
+        const rl=curveList(rcr),pickR=(e,i)=>rl.find(x=>x&&String(x.id||'').includes(e))||(rl.length===chunk.length?rl[i]:null);
+        chunk.forEach((e,i)=>{if(hist.run[e]!==undefined)return;const rc=pickR(e,i);let v=0;if(rc){const cs=fitCS(rc);if(cs>1&&cs<10)v=paceFromCS(cs)}hist.run[e]=v});
+      }
+      if(pcr){
+        const pl=curveList(pcr),pickB=(e,i)=>pl.find(x=>x&&String(x.id||'').includes(e))||(pl.length===chunk.length?pl[i]:null);
+        chunk.forEach((e,i)=>{if(hist.bike[e]!==undefined)return;const pc=pickB(e,i);let v=0;if(pc){const mf=pc.mmp_model&&pc.mmp_model.ftp;const w=mf>0?mf:fitLine(pc,false);if(w>50&&w<600)v=w}hist.bike[e]=v});
+      }
+      if(rcr||pcr)store.set('tp_hist52',hist);
+      renderDash();
+    }
+  }catch(e){}
+  histBusy=false;recordNow();renderDash();
+}
+function demoHist(){
+  const t=new Date(),b=[],r=[],s=[];
+  for(let i=HIST_WEEKS;i>=0;i--){
+    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
+    b.push({d,v:Math.round(185+k*1.0+Math.sin(k/4)*3)});
+    r.push({d,v:9.2-k*0.015+Math.cos(k/3)*0.04});
+    s.push({d,v:106-k*0.14+Math.sin(k/3)*0.6});
+  }
+  return{bike:b,run:r,swim:s};
 }
 async function loadHist(){
   if(!data||data.demo||!cfg.id||!cfg.key||histBusy)return;
@@ -405,10 +445,12 @@ function ftpSave(){
 function ftpDel(d){delete ftpLog.e[d];store.set('tp_ftp',ftpLog);renderDash()}
 function csBlock(){
   const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running threshold pace, 42-day critical speed, rolling 12 months'};
+  const bikeOpt={col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,id:'Cycling eFTP, 42-day power curve from Intervals.icu, rolling 12 months'};
   const swim={col:COL.swim,fmt:v=>fmtSwim(v)+' /100yd',axis:fmtSwim,invert:true,id:'Swim CSS, seconds per 100 yards, rolling 12 months'};
-  return `<div class="grid three">
-    ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
+  return `<div class="grid two">
     ${ftpCard()}
+    ${progCard('🚴 Cycling eFTP (Intervals.icu)',histSeries('bike'),bikeOpt,(a,b)=>({good:b>=a,txt:Math.abs(Math.round(b-a))+' W '+(b>=a?'higher':'lower')}))}
+    ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
     ${progCard('🏊 Swim CSS (per 100 yd)',histSeries('swim'),swim,(a,b)=>({good:b<=a,txt:Math.abs(Math.round(a-b))+' sec/100yd '+(b<=a?'faster':'slower')}))}
   </div>`;
 }
