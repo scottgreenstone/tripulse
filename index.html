@@ -1237,7 +1237,7 @@ function renderFueling(){
       ${fuel.raceId==='manual'?`<div><label>Manual distance</label><select onchange="setFuel('manualDist',this.value)">
         ${['Sprint','Olympic','70.3','140.6','Marathon'].map(d=>`<option value="${d.toLowerCase()}" ${fuel.manualDist===d.toLowerCase()?'selected':''}>${d}</option>`).join('')}
       </select></div>`:''}
-      <div><label>Race location (city, state or zip)</label><input value="${esc(fuel.location)}" placeholder="e.g. State College, PA" onchange="setFuel('location',this.value)"></div>
+      <div style="min-width:255px"><label style="white-space:nowrap">Race location (city, state or zip)</label><input value="${esc(fuel.location)}" placeholder="e.g. State College, PA" onchange="setFuel('location',this.value)"></div>
       <div style="display:flex;align-items:flex-end"><button class="btn" onclick="fetchRaceWeather()" ${wxState.loading?'disabled':''}>${wxState.loading?'Fetching…':'Fetch weather'}</button></div>
       <div style="grid-column:1/-1"><label>Pre-race breakfast reminder</label><input value="${esc(fuel.breakfast)}" onchange="setFuel('breakfast',this.value)"></div>
     </div>
