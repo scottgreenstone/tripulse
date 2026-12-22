@@ -223,8 +223,18 @@ dialog::backdrop{background:#000a}
     <div class="small muted" style="margin-top:4px">Supports Garmin Connect Data Export files (<code>sleepData</code>, <code>hrvSummary</code>, <code>bodyBattery</code>, <code>restingHeartRate</code>, <code>weight</code>, <code>bodyFat</code>).</div>
   </div>
 
+  <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+    <label style="color:var(--acc);font-weight:700;margin-bottom:8px">Garmin Connect Thresholds (Manual Override)</label>
+    <div class="rsform">
+      <div><label>Garmin Cycling FTP (W)</label><input type="number" id="g_ovr_ftp" min="50" max="600" placeholder="e.g. 198"></div>
+      <div><label>Garmin Run Threshold Pace (mm:ss /mi)</label><input type="text" id="g_ovr_pace" placeholder="e.g. 7:34"></div>
+    </div>
+    <div class="small muted">Saved directly to your Garmin profile in <code>localStorage</code> and immediately updates KPIs, charts, predictions, and fueling.</div>
+  </div>
+
   <div class="row">
-    <button class="btn" id="demo">Load Garmin Demo Data</button>
+    <button class="btn" id="saveGarminThr" onclick="saveGarminThresholds()">Save Thresholds</button>
+    <button class="btn alt" id="demo">Load Garmin Demo Data</button>
     <button class="btn alt" id="clearGarmin">Clear Stored Data</button>
     <button class="btn alt" id="closeSet">Close</button>
   </div>
@@ -419,7 +429,15 @@ function handleGarminWellness(inp){
   inp.value='';
 }
 function createEmptyGarminData(){
-  return{acts:[],well:[],garmin:{trainingStatus:'Productive',vo2Run:54,vo2Bike:56,enduranceScore:6850},settings:[{types:['Ride','VirtualRide'],ftp:245},{types:['Run'],threshold_pace:3.65},{types:['Swim'],threshold_pace:1.18}],eftp:{v:242,src:'Garmin Connect'},runCS:{v:3.65,src:'Garmin Connect'},swimCS:{v:1.18,src:'Garmin Connect'},summary:[],name:'Garmin Athlete',demo:false,at:Date.now()};
+  return{
+    acts:[],well:[],
+    garmin:{trainingStatus:'Productive',vo2Run:54,vo2Bike:56,enduranceScore:6850,cyclingFtp:198,runThresholdPace:7.5667,swimCss:119},
+    settings:[{types:['Ride','VirtualRide'],ftp:198},{types:['Run'],threshold_pace:3.545},{types:['Swim'],threshold_pace:0.768}],
+    eftp:{v:198,src:'Garmin Connect'},
+    runCS:{v:3.545,src:'Garmin Connect'},
+    swimCS:{v:0.768,src:'Garmin Connect'},
+    summary:[],name:'Garmin Athlete',demo:false,at:Date.now()
+  };
 }
 
 /* ---------- Garmin Demo Data ---------- */
@@ -427,11 +445,14 @@ const HIST_WEEKS=52;
 function demoHist(){
   const t=new Date(),b=[],r=[],s=[];
   for(let i=HIST_WEEKS;i>=0;i--){
-    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i));
-    b.push({d,v:Math.round(205+k*0.72+Math.sin(k/4)*3)});
-    r.push({d,v:8.45-k*0.013+Math.cos(k/3)*0.04});
-    s.push({d,v:104-k*0.14+Math.sin(k/3)*0.6});
+    const k=HIST_WEEKS-i,d=ymd(addDays(t,-7*i)),p=k/HIST_WEEKS;
+    b.push({d,v:Math.round(172+p*26+Math.sin(k/4)*2.5)});
+    r.push({d,v:+(8.12-p*(8.12-7.5667)+Math.cos(k/3)*0.04).toFixed(3)});
+    s.push({d,v:+(127-p*8+Math.sin(k/3)*0.5).toFixed(1)});
   }
+  b[b.length-1].v=198;
+  r[r.length-1].v=7.5667; // 7:34 /mi
+  s[s.length-1].v=119;    // 1:59 /100 yd
   return{bike:b,run:r,swim:s};
 }
 function demoData(){
@@ -440,18 +461,18 @@ function demoData(){
     type,start_date_local:ymd(d)+'T07:00:00',moving_time:min*60,
     distance:Math.round(min/60*spd*1000),icu_training_load:load,
     average_heartrate:hr,decoupling:dec,
-    average_watts:/Ride/i.test(type)?Math.round(192+min/12):undefined,
+    average_watts:/Ride|Cycl/i.test(type)?Math.round(158+min/12):undefined,
     name:name||type
   });
   for(let w=0;w<4;w++){
     const f=1+w*.06,base=addDays(monday(t),-7*(3-w));
-    mk(addDays(base,1),'Lap Swimming',Math.round(45*f),2.5,134,48,null,'Morning Pool Intervals');
-    mk(addDays(base,3),'Lap Swimming',Math.round(55*f),2.45,138,56,null,'Threshold CSS Set');
-    mk(addDays(base,2),'Cycling',Math.round(75*f),29,142,82,+(4.2-w*.28+Math.sin(w+1)*.35).toFixed(1),'Sweet Spot Trainer');
-    mk(addDays(base,5),'Road Cycling',Math.round(155*f),28.5,139,145,+(6.3-w*.65+Math.cos(w+1)*.45).toFixed(1),'Weekend Aero Long Ride');
+    mk(addDays(base,1),'Lap Swimming',Math.round(45*f),2.3,134,48,null,'Morning Pool Intervals');
+    mk(addDays(base,3),'Lap Swimming',Math.round(55*f),2.25,138,56,null,'Threshold CSS Set');
+    mk(addDays(base,2),'Cycling',Math.round(75*f),28.5,142,82,+(4.2-w*.28+Math.sin(w+1)*.35).toFixed(1),'Sweet Spot Trainer');
+    mk(addDays(base,5),'Road Cycling',Math.round(155*f),28.0,139,145,+(6.3-w*.65+Math.cos(w+1)*.45).toFixed(1),'Weekend Aero Long Ride');
     mk(addDays(base,1),'Running',Math.round(38*f),11.0,147,44,null,'Easy Aerobic Run');
-    mk(addDays(base,3),'Running',Math.round(48*f),11.6,154,62,+(4.5-w*.35+Math.sin(w)*.4).toFixed(1),'Tempo Threshold Run');
-    mk(addDays(base,6),'Running',Math.round(80*f),10.8,146,94,+(7.2-w*.8+Math.cos(w)*.5).toFixed(1),'Sunday Long Run');
+    mk(addDays(base,3),'Running',Math.round(48*f),11.8,154,62,+(4.5-w*.35+Math.sin(w)*.4).toFixed(1),'Tempo Threshold Run');
+    mk(addDays(base,6),'Running',Math.round(80*f),10.9,146,94,+(7.2-w*.8+Math.cos(w)*.5).toFixed(1),'Sunday Long Run');
   }
   const well=[];
   for(let i=44;i>=0;i--){
@@ -472,11 +493,11 @@ function demoData(){
   data={
     acts:acts.filter(a=>pd(a.start_date_local)<=new Date()),
     well,
-    garmin:{trainingStatus:'Productive',vo2Run:55,vo2Bike:57,enduranceScore:7120},
-    settings:[{types:['Ride','VirtualRide'],ftp:245},{types:['Run'],threshold_pace:3.65},{types:['Swim'],threshold_pace:1.18}],
-    eftp:{v:242,src:'Garmin Connect'},
-    runCS:{v:3.65,src:'Garmin Connect'},
-    swimCS:{v:1.18,src:'Garmin Connect'},
+    garmin:{trainingStatus:'Productive',vo2Run:55,vo2Bike:57,enduranceScore:7120,cyclingFtp:198,runThresholdPace:7.5667,swimCss:119},
+    settings:[{types:['Ride','VirtualRide'],ftp:198},{types:['Run'],threshold_pace:3.545},{types:['Swim'],threshold_pace:0.768}],
+    eftp:{v:198,src:'Garmin Connect'},
+    runCS:{v:3.545,src:'Garmin Connect'},
+    swimCS:{v:0.768,src:'Garmin Connect'},
     summary:[{date:ymd(new Date()),fitness:56,fatigue:59,form:-3}],
     name:'Garmin Demo Athlete',
     demo:true,
@@ -487,7 +508,6 @@ function demoData(){
   setStatus('Garmin Demo','ok');
   renderAll();
 }
-
 /* ---------- threshold history ---------- */
 let hist=store.get('tp_garmin_hist',{bike:{},run:{},swim:{}});
 function histSeries(k){
@@ -521,7 +541,7 @@ function progCard(title,pts,o,deltaFn){
 }
 
 /* ---------- cycling FTP manual log ---------- */
-let ftpLog=store.get('tp_garmin_ftp',{e:{'2026-09-01':230,'2026-11-01':245}});
+let ftpLog=store.get('tp_garmin_ftp',{e:{'2026-06-01':182,'2026-09-01':190,'2026-12-01':198}});
 function ftpSeries(){
   return Object.keys(ftpLog.e).sort().map(d=>({d,v:ftpLog.e[d]})).filter(x=>x.v>0);
 }
@@ -541,14 +561,14 @@ function ftpChart(pts){
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Cycling FTP, rolling 12 months">${g}</svg>`;
 }
 function ftpCard(){
-  const title='🚴 Cycling FTP (Manual Log)',add=`<button class="btn alt sm" onclick="openFtp()">Add entry</button>`;
+  const title='🚴 Garmin Cycling FTP (rolling 12 months)',add=`<button class="btn alt sm" onclick="openFtp()">Add entry</button>`;
   const all=ftpSeries(),w=new Date();w.setHours(0,0,0,0);w.setFullYear(w.getFullYear()-1);const pts=all.filter(p=>p.d>=ymd(w));
   if(!pts.length)return `<div class="card"><h2>${title}</h2><p class="small muted">No entries in the last 12 months.</p>${add}</div>`;
   const a=pts[0],b=pts[pts.length-1];let head=`<b style="font-size:24px">${Math.round(b.v)} W</b>`;
   if(pts.length>1){const dv=b.v-a.v;head+=` <span class="small" style="color:${dv>=0?'var(--ok)':'var(--bad)'}">${dv>=0?'+':''}${Math.round(dv)} W since ${esc(fmtDateY(pd(a.d)))}</span>`}
   const rows=[...pts].reverse().map(p=>`<tr><td>${esc(fmtDateY(pd(p.d)))}</td><td>${Math.round(p.v)} W</td><td style="text-align:right"><button class="btn alt sm" onclick="ftpDel('${p.d}')">Remove</button></td></tr>`).join('');
   return `<div class="card"><h2>${title}</h2><div style="margin-bottom:6px">${head}</div>${ftpChart(pts)}
-    <div class="row" style="align-items:center;margin-top:6px"><span class="small muted">Entered by you · rolling 12 months</span><span class="sp"></span>${add}</div>
+    <div class="row" style="align-items:center;margin-top:6px"><span class="small muted">Garmin Connect Cycling FTP · rolling 12 months</span><span class="sp"></span>${add}</div>
     <details style="margin-top:8px"><summary class="small muted">Entries (${pts.length})</summary><table style="margin-top:6px">${rows}</table></details></div>`;
 }
 function openFtp(){
@@ -558,18 +578,18 @@ function ftpSave(){
   const msg=$('#ftp_msg'),date=$('#ftp_date').value,v=$('#ftp_w').value.trim();msg.textContent='';
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){msg.textContent='Choose a date.';return}
   const w=+v;if(!w||w<50||w>600){msg.textContent='FTP should be between 50 and 600 watts.';return}
-  ftpLog.e[date]=w;store.set('tp_garmin_ftp',ftpLog);$('#dlgFtp').close();renderDash();
+  ftpLog.e[date]=w;store.set('tp_garmin_ftp',ftpLog);
+  if(data&&data.garmin){data.garmin.cyclingFtp=w;if(data.eftp)data.eftp.v=w;store.set('tp_garmin_data',data)}
+  $('#dlgFtp').close();renderAll();
 }
-function ftpDel(d){delete ftpLog.e[d];store.set('tp_garmin_ftp',ftpLog);renderDash()}
+function ftpDel(d){delete ftpLog.e[d];store.set('tp_garmin_ftp',ftpLog);renderAll()}
 
 function csBlock(){
-  const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Running threshold pace'};
-  const bikeOpt={col:COL.bike,fmt:v=>Math.round(v)+' W',axis:v=>Math.round(v),invert:false,id:'Cycling eFTP'};
-  const swim={col:COL.swim,fmt:v=>fmtSwim(v)+' /100yd',axis:fmtSwim,invert:true,id:'Swim CSS'};
+  const run={col:COL.run,fmt:v=>fmtPace(v)+' /mi',axis:fmtPace,invert:true,id:'Garmin Run Threshold Pace (min/mile)'};
+  const swim={col:COL.swim,fmt:v=>fmtSwim(v)+' /100yd',axis:fmtSwim,invert:true,id:'Swim CSS (per 100 yd)'};
   return `<div class="grid two">
     ${ftpCard()}
-    ${progCard('🚴 Cycling eFTP (Garmin)',histSeries('bike'),bikeOpt,(a,b)=>({good:b>=a,txt:Math.abs(Math.round(b-a))+' W '+(b>=a?'higher':'lower')}))}
-    ${progCard('🏃 Running threshold pace',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
+    ${progCard('🏃 Garmin Run Threshold Pace (rolling 12 months)',histSeries('run'),run,(a,b)=>({good:b<=a,txt:Math.abs(Math.round((a-b)*60))+' sec/mi '+(b<=a?'faster':'slower')}))}
     ${progCard('🏊 Swim CSS (per 100 yd)',histSeries('swim'),swim,(a,b)=>({good:b<=a,txt:Math.abs(Math.round(a-b))+' sec/100yd '+(b<=a?'faster':'slower')}))}
   </div>`;
 }
@@ -606,11 +626,13 @@ const progBlock=()=>`<div class="grid two">${decCard('run')}${decCard('bike')}</
 
 /* ---------- analysis ---------- */
 function thresholds(){
-  const st=(data.settings||[]).filter(x=>x&&x.types),by=t=>st.find(x=>x.types.includes(t));
-  const ftp=data.eftp?data.eftp.v:(ftpSeries().slice(-1)[0]?.v||null);
-  const rp=data.runCS?1000/data.runCS.v/60:null;
-  const sw=by('Swim'),css=sw&&sw.threshold_pace>0?100/sw.threshold_pace:null;
-  return{ftp,rp,css};
+  const gm=(data&&data.garmin)||{},ovr=store.get('tp_garmin_thr',{});
+  const ftp=ovr.cyclingFtp??gm.cyclingFtp??(data&&data.eftp?data.eftp.v:(ftpSeries().slice(-1)[0]?.v||null));
+  const rpMinMi=ovr.runThresholdPace??gm.runThresholdPace??(data&&data.runCS?1000/data.runCS.v/60*1.609344:null);
+  const rp=rpMinMi?rpMinMi/1.609344:null; // min/km for runSecs()
+  const swimYd=gm.swimCss??(data&&data.swimCS?100/data.swimCS.v*0.9144:null);
+  const css=swimYd?swimYd/0.9144:null; // sec/100m for predRows()
+  return{ftp,rp,rpMinMi,css,swimYd};
 }
 function analyze(){
   if(!data)return ST=null;
@@ -806,11 +828,13 @@ function renderDash(){
   }
   const k=(l,v,s)=>`<div class="kpi"><span>${l}</span><b>${v}</b><em class="muted">${s||''}</em></div>`;
   const gm=data.garmin||{trainingStatus:'Productive',vo2Run:54,vo2Bike:56,enduranceScore:6850};
-  const tr=ST.trend;
+  const T=ST.thr,tr=ST.trend;
   el.innerHTML=`${nextRaceStrip()}${readyBlock()}
   <div class="grid kpis" style="margin-bottom:18px">
+    ${k('Garmin Cycling FTP',T.ftp?Math.round(T.ftp)+' <small style="font-size:13px;color:var(--mut)">W</small>':'—','Garmin Connect')}
+    ${k('Garmin Run Threshold',T.rpMinMi?fmtPace(T.rpMinMi)+' <small style="font-size:13px;color:var(--mut)">/mi</small>':'—','Lactate threshold pace')}
+    ${k('Garmin Swim CSS',T.swimYd?fmtSwim(T.swimYd)+' <small style="font-size:13px;color:var(--mut)">/100yd</small>':'—','Critical swim speed')}
     ${k('Garmin Status',`<span style="color:var(--ok);font-size:20px">${esc(gm.trainingStatus)}</span>`,'Endurance '+gm.enduranceScore)}
-    ${k('VO2 Max',`${gm.vo2Run} <small style="font-size:13px;color:var(--mut)">/ ${gm.vo2Bike}</small>`,'Run / Cycling')}
     ${k('Avg weekly hours',ST.avgH.toFixed(1)+'h','last 4 weeks')}
     ${k('Avg weekly load',Math.round(ST.avgL),'Garmin load')}
     ${k('Volume trend',(tr>=0?'+':'')+tr.toFixed(0)+'%','recent 2w vs first 2w')}
@@ -890,6 +914,17 @@ function renderGoals(){
 /* ---------- Fueling Tab ---------- */
 const FUEL_DEF={raceId:'manual',manualDist:'70.3',location:'State College, PA',breakfast:'2 packets maple oatmeal + 8 oz coffee',ttSize:500,btaCount:2,btsCount:2,bottleMl:750,bikeCarbsHr:90,bikeSodiumHr:700,bikeFluidHr:750,runCarbsHr:60,runSodiumHr:500,aidInterval:20,wxManual:false,wxTempF:68,wxHum:55,wxWindMph:8};
 let fuel=Object.assign({},FUEL_DEF,store.get('tp_garmin_fuel',{})),wxState={loading:false,err:'',data:null};
+function fuelDurations(){
+  const distKey=fuel.manualDist==='140.6'?'ironman':fuel.manualDist;
+  const T=ST&&ST.thr||{ftp:198,rp:7.5667/1.609344,css:119/0.9144},mass=wLb*0.45359+9;
+  const ti={sprint:0,olympic:1,'70.3':2,ironman:3}[distKey];
+  if(ti!==undefined){
+    const d=TRI[ti],kmh=bikeKmh((T.ftp||198)*d.pf,mass),rs=runSecs(d.rn);
+    return{bMin:Math.round((d.bk/kmh)*60),rMin:Math.round(((rs!=null?rs:d.rn*300)*d.rf)/60)};
+  }
+  const rs=runSecs(42.195);
+  return{bMin:0,rMin:Math.round((rs!=null?rs:42.195*300)/60)};
+}
 function setFuel(k,v){
   if(k==='wxManual')fuel[k]=!!v;
   else if(['raceId','manualDist','breakfast','location'].includes(k))fuel[k]=v;
@@ -915,8 +950,7 @@ function renderFueling(){
   const wx=fuel.wxManual?{tempF:+fuel.wxTempF,hum:+fuel.wxHum,windMph:+fuel.wxWindMph,label:'Manual'}:wxState.data;
   const isFullIM=fuel.manualDist==='140.6';
   const loadF=isFullIM?0.5:1;
-  const bMin=isFullIM?330:fuel.manualDist==='70.3'?165:75;
-  const rMin=isFullIM?240:fuel.manualDist==='70.3'?110:45;
+  const {bMin,rMin}=fuelDurations();
   const bCarbs=Math.round((bMin/60)*fuel.bikeCarbsHr*loadF);
   const bSod=Math.round((bMin/60)*fuel.bikeSodiumHr*loadF);
   const bWater=Math.round((bMin/60)*fuel.bikeFluidHr*loadF);
@@ -958,11 +992,39 @@ function importBackup(inp){
 }
 
 /* ---------- UI Wiring ---------- */
+function saveGarminThresholds(){
+  const msg=$('#s_msg'),fv=parseFloat($('#g_ovr_ftp').value),pv=($('#g_ovr_pace').value||'').trim();
+  const ovr=store.get('tp_garmin_thr',{});
+  if(fv>=50&&fv<=600){
+    ovr.cyclingFtp=Math.round(fv);
+    if(data&&data.garmin)data.garmin.cyclingFtp=ovr.cyclingFtp;
+    ftpLog.e[ymd(new Date())]=ovr.cyclingFtp;store.set('tp_garmin_ftp',ftpLog);
+  }
+  if(pv){
+    let pNum=NaN;
+    if(pv.includes(':')){const [m,s]=pv.split(':').map(Number);pNum=m+(s||0)/60}else pNum=parseFloat(pv);
+    if(pNum>4&&pNum<18){
+      ovr.runThresholdPace=pNum;
+      if(data&&data.garmin)data.garmin.runThresholdPace=pNum;
+    }
+  }
+  store.set('tp_garmin_thr',ovr);
+  if(data)store.set('tp_garmin_data',data);
+  if(msg){msg.style.color='var(--ok)';msg.textContent='Garmin thresholds saved and applied.'}
+  toast('Garmin FTP & Run Threshold Pace updated');
+  renderAll();
+}
 function showTab(id){$$('nav button').forEach(x=>x.classList.toggle('on',x.dataset.t===id));$$('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
 function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove('on'),2600)}
 function copyText(txt,msg){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast(msg||'Copied!')}catch(e){}document.body.removeChild(ta)}
 $$('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
-$('#openSet').onclick=()=>{$('#s_msg').textContent='';$('#dlg').showModal()};
+$('#openSet').onclick=()=>{
+  $('#s_msg').textContent='';
+  const T=ST&&ST.thr||{};
+  if($('#g_ovr_ftp'))$('#g_ovr_ftp').value=T.ftp?Math.round(T.ftp):'';
+  if($('#g_ovr_pace'))$('#g_ovr_pace').value=T.rpMinMi?fmtPace(T.rpMinMi):'';
+  $('#dlg').showModal();
+};
 $('#closeSet').onclick=()=>$('#dlg').close();
 $('#openCloud').onclick=()=>{$('#fb_info').textContent=`Stored locally: ${goals.length} goals · ${(data?.acts||[]).length} Garmin activities`;$('#dlg2').showModal()};
 $('#demo').onclick=()=>{$('#dlg').close();demoData();toast('Loaded Garmin demo data')};
